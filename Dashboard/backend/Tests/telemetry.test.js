@@ -1,6 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
-import { readFileSync, unlinkSync, existsSync } from 'fs';
+import { readFileSync, unlinkSync, existsSync, rmdirSync } from 'fs';
+import { dirname } from 'path';
 import TelemetryService, { resolvePipeName } from '../src/services/telemetry.js';
 
 const { computeMrAvgDrivenWheelsSlip } = TelemetryService;
@@ -156,6 +157,22 @@ describe('parseData — mapeo extendido', () => {
     assert.strictEqual(svc.currentData.implementLowered, true);
     svc.parseData({ implementLowered: 0 });
     assert.strictEqual(svc.currentData.implementLowered, false);
+  });
+
+  test('speedLimit (límite efectivo de velocidad del mod) llega al payload', () => {
+    const svc = new TelemetryService(mockLogger);
+    assert.strictEqual(svc.getCurrentData().speedLimit, 0);   // sin dato = sin límite
+    svc.parseData({ speedLimit: 12.5 });
+    assert.strictEqual(svc.getCurrentData().speedLimit, 12.5);
+  });
+
+  test('contexto detectado por el mod (campo, ancho, precio del gasoil) llega al payload', () => {
+    const svc = new TelemetryService(mockLogger);
+    const d0 = svc.getCurrentData();
+    assert.deepStrictEqual([d0.fieldId, d0.workWidth, d0.fuelPricePerLiter], [0, 0, 0]);
+    svc.parseData({ farmlandId: 7, fieldId: 13, workWidth: 9.1, fuelPricePerLiter: 1.5, fuelUsageSetting: 2 });
+    const d = svc.getCurrentData();
+    assert.deepStrictEqual([d.farmlandId, d.fieldId, d.workWidth, d.fuelPricePerLiter, d.fuelUsageSetting], [7, 13, 9.1, 1.5, 2]);
   });
 
   test('vehicleWearAmount clamped entre 0-1', () => {
@@ -331,6 +348,36 @@ describe('isInVehicle (B1)', () => {
     assert.strictEqual(svc.currentData.speed, 0);
     assert.strictEqual(svc.currentData.implementLowered, false);
     assert.strictEqual(svc.currentData.implementWorking, false);
+  });
+
+  test('sin campo elegido a mano graba en el campo detectado por posición', () => {
+    const svc = new TelemetryService(mockLogger);
+    svc._activeCampo = -1;
+    svc._lastLogMs = 0;
+    svc._logSample({ ...validLogSample(), fieldId: 43 });
+    const filePath = svc._sessionFile;
+    assert.ok(filePath && filePath.includes('campo_43'), String(filePath));
+    try {
+      assert.strictEqual(JSON.parse(readFileSync(filePath, 'utf8').trim()).campo, 43);
+    } finally {
+      unlinkSync(filePath);
+      try { rmdirSync(dirname(filePath)); } catch { /* no vacío */ }
+    }
+  });
+
+  test('el campo elegido a mano manda sobre el detectado', () => {
+    const svc = new TelemetryService(mockLogger);
+    svc._activeCampo = 44;
+    svc._lastLogMs = 0;
+    svc._logSample({ ...validLogSample(), fieldId: 43 });
+    const filePath = svc._sessionFile;
+    assert.ok(filePath && filePath.includes('campo_44'), String(filePath));
+    try {
+      assert.strictEqual(JSON.parse(readFileSync(filePath, 'utf8').trim()).campo, 44);
+    } finally {
+      unlinkSync(filePath);
+      try { rmdirSync(dirname(filePath)); } catch { /* no vacío */ }
+    }
   });
 
   test('_logSample no graba si isInVehicle es false', () => {

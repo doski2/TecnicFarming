@@ -1,0 +1,744 @@
+"""
+test_efficiency_core.py — Tests para efficiency_core.py
+Ejecutar: python Scripts/test_efficiency_core.py
+"""
+import codecs
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import efficiency_core as ec
+
+
+def payload(**kw):
+    d = {'speed': 8.0, 'motorLoad': 75.0, 'engineSpeed': 1800, 'fuelUsagePerHour': 20.0,
+         'workType': 'SOWER', 'implementLowered': True, 'implementName': 'Sembradora',
+         'mrAvgDrivenWheelsSlip': 0.08, 'motorTemperature': 80, 'pitch': 0, 'roll': 0,
+         'fuelPercentage': 70, 'vehicleWearAmount': 0.1, 'tractorDamage': 0}
+    d.update(kw)
+    return d
+
+
+class TestSpeedProfile(unittest.TestCase):
+    def test_por_tipo_de_trabajo(self):
+        p = ec.resolve_speed_profile('SOWER', '')
+        self.assertEqual(p['source'], 'tipo de trabajo')
+        self.assertEqual(p['idealHi'], 14.0)
+
+    def test_herramienta_gana_al_tipo(self):
+        p = ec.resolve_speed_profile('CULTIVATOR', 'Espadador 5m')
+        self.assertEqual(p['source'], 'herramienta')
+        self.assertEqual(p['max'], 9.0)   # la guía dice 5–8 km/h
+
+    def test_subsuelador_no_se_confunde_con_arado(self):
+        p = ec.resolve_speed_profile('PLOW', 'Subsoiler X')
+        self.assertEqual(p['idealLo'], 12.0)
+
+    def test_tipo_desconocido_usa_generico(self):
+        self.assertEqual(ec.resolve_speed_profile('XYZ', '')['source'], 'genérico')
+
+    def test_limite_manual_baja_la_zona_ideal(self):
+        p = ec.resolve_speed_profile('SOWER', '', max_override=10)
+        self.assertEqual(p['max'], 10.0)
+        self.assertLessEqual(p['idealHi'], 8.5)
+        self.assertLess(p['idealLo'], p['idealHi'])
+        self.assertEqual(p['source'], 'límite manual')
+
+
+class TestScores(unittest.TestCase):
+    def setUp(self):
+        self.prof = ec.resolve_speed_profile('SOWER', '')
+
+    def test_carga(self):
+        self.assertEqual(ec.score_load(75), 100.0)
+        self.assertEqual(ec.score_load(20), 0.0)
+        self.assertEqual(ec.score_load(110), 0.0)
+        self.assertGreater(ec.score_load(50), ec.score_load(40))
+        self.assertGreater(ec.score_load(90), ec.score_load(100))
+        self.assertIsNone(ec.score_load(None))
+
+    def test_velocidad(self):
+        self.assertEqual(ec.score_speed(10, self.prof), 100.0)
+        self.assertIsNone(ec.score_speed(0.1, self.prof))
+        self.assertAlmostEqual(ec.score_speed(self.prof['max'], self.prof), 40.0)
+        self.assertEqual(ec.score_speed(self.prof['max'] * 1.3, self.prof), 0.0)
+        self.assertLess(ec.score_speed(3, self.prof), 50.0)
+        # continuo en los límites de la zona ideal
+        self.assertAlmostEqual(ec.score_speed(self.prof['idealLo'] - 0.001, self.prof), 100.0, places=1)
+
+    def test_patinaje(self):
+        self.assertEqual(ec.score_slip(5), 100.0)
+        self.assertEqual(ec.score_slip(30), 0.0)
+        self.assertAlmostEqual(ec.score_slip(21), 50.0)
+
+    def test_rpm(self):
+        self.assertIsNone(ec.score_rpm(1800, 0, 0))
+        self.assertEqual(ec.score_rpm(1800, 1500, 2000), 100.0)
+        self.assertLess(ec.score_rpm(1200, 1500, 2000), 100.0)
+        self.assertEqual(ec.score_rpm(3000, 1500, 2000), 0.0)
+
+    def test_combustible(self):
+        self.assertEqual(ec.score_fuel(10, 10), 100.0)
+        self.assertEqual(ec.score_fuel(20, 10), 50.0)
+        self.assertEqual(ec.score_fuel(5, 10), 100.0)
+        self.assertIsNone(ec.score_fuel(None, 10))
+
+    def test_total_ignora_partes_sin_datos(self):
+        total, _ = ec.efficiency_score({'load': 100.0, 'speed': None, 'slip': 100.0, 'rpm': None, 'fuel': None})
+        self.assertEqual(total, 100)
+        total, _ = ec.efficiency_score({'load': 100.0, 'slip': 0.0})
+        self.assertEqual(total, 60)   # 0.30·100 / (0.30+0.20)
+        self.assertIsNone(ec.efficiency_score({})[0])
+
+    def test_grade(self):
+        self.assertEqual(ec.grade(90), 'Excelente')
+        self.assertEqual(ec.grade(49), 'Mala')
+        self.assertEqual(ec.grade(None), 'Sin datos')
+
+
+class TestFuelAndArea(unittest.TestCase):
+    def test_area(self):
+        self.assertAlmostEqual(ec.area_rate(10, 6), 6.0)       # 10 km/h × 6 m = 6 ha/h
+        self.assertEqual(ec.area_rate(10, 0), 0.0)
+        self.assertEqual(ec.area_rate(0, 6), 0.0)
+
+    def test_litros_por_ha(self):
+        self.assertAlmostEqual(ec.fuel_per_ha(30, 6), 5.0)
+        self.assertIsNone(ec.fuel_per_ha(30, 0))
+
+    def test_slip_percent(self):
+        self.assertEqual(ec.slip_percent({'mrAvgDrivenWheelsSlip': 0.12}), 12.0)
+        wt = [{}, {}, {'longSlip': 0.10}, {'longSlip': 0.20}]
+        self.assertAlmostEqual(ec.slip_percent({'wheelTraction': wt}), 15.0)
+        self.assertEqual(ec.slip_percent({}), 0.0)
+
+    def test_is_working(self):
+        self.assertTrue(ec.is_working(payload()))
+        self.assertFalse(ec.is_working(payload(implementLowered=False)))
+        self.assertFalse(ec.is_working(payload(speed=0.1)))
+        self.assertFalse(ec.is_working(payload(workType='TRANSPORT')))
+        self.assertFalse(ec.is_working(payload(isInVehicle=False)))
+
+
+class TestRecommendSpeed(unittest.TestCase):
+    def setUp(self):
+        self.prof = ec.resolve_speed_profile('SOWER', '')
+
+    def rec(self, **kw):
+        a = dict(speed=8.0, load=75.0, slip_pct=5.0, slope_deg=0.0, prof=self.prof)
+        a.update(kw)
+        return ec.recommend_speed(**a)
+
+    def test_carga_optima_mantiene(self):
+        self.assertAlmostEqual(self.rec()['speed'], 8.0, places=1)
+
+    def test_carga_baja_sube(self):
+        r = self.rec(load=50.0)
+        self.assertGreater(r['speed'], 8.0)
+        self.assertGreater(r['delta'], 0)
+
+    def test_nunca_pasa_del_techo_de_la_herramienta(self):
+        r = self.rec(speed=13.0, load=30.0)
+        self.assertEqual(r['speed'], self.prof['idealHi'])
+        self.assertEqual(r['limited_by'], 'herramienta')
+
+    def test_sobrecarga_baja(self):
+        r = self.rec(speed=10.0, load=110.0)
+        self.assertAlmostEqual(r['speed'], 6.8, places=1)      # 10 × 75/110
+        # con una velocidad histórica alta, el tope por carga alta es lo que manda
+        r = self.rec(speed=10.0, load=110.0, hist_speed=12.0)
+        self.assertEqual(r['limited_by'], 'carga')
+        self.assertAlmostEqual(r['speed'], 7.7, places=1)      # 10 × 85/110
+
+    def test_patinaje_baja(self):
+        r = self.rec(load=60.0, slip_pct=22.0)
+        self.assertLessEqual(r['speed'], 7.2)
+        self.assertEqual(r['limited_by'], 'patinaje')
+
+    def test_pendiente_limita(self):
+        r = self.rec(speed=12.0, load=40.0, slope_deg=12.0)
+        self.assertLessEqual(r['speed'], self.prof['idealHi'] * 0.75 + 0.05)
+        self.assertEqual(r['limited_by'], 'pendiente')
+
+    def test_historial_es_la_base(self):
+        r = self.rec(hist_speed=11.0)
+        self.assertEqual(r['speed'], 11.0)
+        self.assertEqual(r['origin'], 'historial')
+
+    def test_parado_usa_referencia(self):
+        r = self.rec(speed=0.0, load=0.0)
+        self.assertEqual(r['origin'], 'referencia')
+        self.assertIsNone(r['delta'])
+
+
+class TestBestBin(unittest.TestCase):
+    BINS = [
+        {'v': 6, 'n': 100, 'avgSpeed': 6.5, 'avgLoad': 55, 'avgFuelLh': 20, 'avgSlip': 4, 'avgRpm': 1800},
+        {'v': 9, 'n': 100, 'avgSpeed': 9.5, 'avgLoad': 78, 'avgFuelLh': 24, 'avgSlip': 8, 'avgRpm': 1850},
+        {'v': 12, 'n': 100, 'avgSpeed': 12.5, 'avgLoad': 95, 'avgFuelLh': 28, 'avgSlip': 9, 'avgRpm': 1900},
+        {'v': 14, 'n': 100, 'avgSpeed': 14.5, 'avgLoad': 80, 'avgFuelLh': 25, 'avgSlip': 22, 'avgRpm': 1900},
+        {'v': 3, 'n': 5, 'avgSpeed': 3.5, 'avgLoad': 40, 'avgFuelLh': 5, 'avgSlip': 1, 'avgRpm': 1500},
+    ]
+
+    def test_elige_menor_consumo_por_distancia_dentro_de_limites(self):
+        b = ec.best_bin(self.BINS)
+        self.assertEqual(b['v'], 9)    # 12 sobrecargado, 14 patina, 3 con pocas muestras
+
+    def test_respeta_velocidad_maxima(self):
+        b = ec.best_bin(self.BINS, max_speed=8.0)
+        self.assertEqual(b['v'], 6)
+
+    def test_sin_candidatos(self):
+        self.assertIsNone(ec.best_bin([]))
+        self.assertIsNone(ec.best_bin(self.BINS[2:4]))
+
+
+class TestProtection(unittest.TestCase):
+    def setUp(self):
+        self.prof = ec.resolve_speed_profile('SOWER', '')
+
+    def status(self, d):
+        return {c['id']: c['status'] for c in ec.protection_checks(d, self.prof)}
+
+    def test_todo_ok(self):
+        s = self.status(payload())
+        self.assertTrue(all(v in ('ok', 'na') for v in s.values()), s)
+
+    def test_sobrecarga(self):
+        self.assertEqual(self.status(payload(motorLoad=104))['load'], 'crit')
+        self.assertEqual(self.status(payload(motorLoad=95))['load'], 'warn')
+
+    def test_velocidad_sobre_el_limite_del_apero(self):
+        self.assertEqual(self.status(payload(speed=19))['speed'], 'crit')
+        self.assertEqual(self.status(payload(speed=16))['speed'], 'warn')
+
+    def test_motor_ahogado(self):
+        s = self.status(payload(motorLoad=80, engineSpeed=900, mrMinEcoRpm=1200))
+        self.assertEqual(s['rpm'], 'warn')
+
+    def test_temperatura_pendiente_y_deposito(self):
+        s = self.status(payload(motorTemperature=108, pitch=20, fuelPercentage=5))
+        self.assertEqual((s['temp'], s['slope'], s['fuel']), ('crit', 'crit', 'crit'))
+
+    def test_desgaste(self):
+        self.assertEqual(self.status(payload(vehicleWearAmount=0.9))['wear'], 'crit')
+
+    def test_sin_trabajo_velocidad_na(self):
+        self.assertEqual(self.status(payload(speed=0))['speed'], 'na')
+
+
+class TestAdvice(unittest.TestCase):
+    def advise(self, **kw):
+        d = payload(**kw)
+        prof = ec.resolve_speed_profile(d['workType'], '')
+        checks = ec.protection_checks(d, prof)
+        rec = ec.recommend_speed(abs(d['speed']), d['motorLoad'], ec.slip_percent(d), ec.slope_degrees(d), prof)
+        return ec.build_advice(d, prof, rec, checks)
+
+    def test_graves_primero(self):
+        a = self.advise(motorLoad=108, mrAvgDrivenWheelsSlip=0.18, fuelPercentage=5)
+        self.assertEqual(a[0]['severity'], 'crit')
+        self.assertIn('sobrecargado', a[0]['text'])
+
+    def test_carga_baja_sugiere_subir(self):
+        a = self.advise(motorLoad=40, speed=6.0)
+        self.assertEqual(a[0]['severity'], 'info')
+        self.assertIn('subir', a[0]['text'])
+
+    def test_todo_bien(self):
+        a = self.advise()
+        self.assertEqual([x['severity'] for x in a], ['ok'])
+
+    def test_sin_trabajo_no_da_consejos_de_velocidad(self):
+        a = self.advise(speed=0.0, motorLoad=0)
+        self.assertEqual(a[0]['severity'], 'ok')
+
+
+class TestAnalyzeLive(unittest.TestCase):
+    HIST = {'bins': [
+        {'v': 8, 'n': 100, 'avgSpeed': 8.5, 'avgLoad': 70, 'avgFuelLh': 20.0, 'avgSlip': 5, 'avgRpm': 1800},
+        {'v': 11, 'n': 100, 'avgSpeed': 11.5, 'avgLoad': 82, 'avgFuelLh': 24.0, 'avgSlip': 6, 'avgRpm': 1850},
+    ]}
+
+    def test_trabajo_normal(self):
+        r = ec.analyze_live(payload(speed=10.0, fuelUsagePerHour=30.0), width_m=6.0, price=1.5)
+        self.assertTrue(r['working'])
+        self.assertAlmostEqual(r['ha_per_h'], 6.0)
+        self.assertAlmostEqual(r['l_per_ha'], 5.0)
+        self.assertAlmostEqual(r['cost_per_ha'], 7.5)
+        self.assertGreaterEqual(r['score'], 90)
+        self.assertEqual(r['grade'], 'Excelente')
+
+    def test_sin_ancho_no_hay_litros_por_ha(self):
+        r = ec.analyze_live(payload())
+        self.assertIsNone(r['l_per_ha'])
+        self.assertIsNone(r['cost_per_ha'])
+        self.assertIsNotNone(r['score'])
+
+    def test_sin_trabajo_no_puntua(self):
+        r = ec.analyze_live(payload(implementLowered=False))
+        self.assertFalse(r['working'])
+        self.assertIsNone(r['score'])
+        self.assertEqual(r['grade'], 'Sin datos')
+
+    def test_historial_marca_la_velocidad_recomendada(self):
+        r = ec.analyze_live(payload(speed=8.0, motorLoad=60.0), width_m=6.0, hist=self.HIST)
+        self.assertEqual(r['rec']['origin'], 'historial')
+        self.assertEqual(r['rec']['speed'], 11.5)        # menor L/km: 24/11.5 < 20/8.5
+        self.assertAlmostEqual(r['best_l_per_ha'], 24.0 / (11.5 * 6 / 10))
+
+    def test_historial_se_acota_por_el_limite_del_apero(self):
+        r = ec.analyze_live(payload(speed=8.0, motorLoad=60.0), hist=self.HIST, max_speed=10.0)
+        self.assertEqual(r['best_bin']['v'], 8)
+
+    def test_autonomia(self):
+        r = ec.analyze_live(payload(fuelUsagePerHour=20.0, fuelLiters=100.0))
+        self.assertAlmostEqual(r['autonomy_h'], 5.0)
+        self.assertIsNone(ec.analyze_live(payload(fuelUsagePerHour=0.0, fuelLiters=100.0))['autonomy_h'])
+
+    def test_carga_vacia_no_rompe(self):
+        r = ec.analyze_live({})
+        self.assertFalse(r['working'])
+        self.assertTrue(r['advice'])
+
+
+class TestSlopeAndWeight(unittest.TestCase):
+    def test_potencia_de_la_pendiente(self):
+        # 14 t subiendo 5° a 10 km/h: 14000·9,81·sen5°·(10/3,6) = 33,25 kW
+        self.assertAlmostEqual(ec.slope_power_kw(14.0, 5.0, 10.0), 33.25, places=1)
+        self.assertLess(ec.slope_power_kw(14.0, -5.0, 10.0), 0)          # bajando la aporta la gravedad
+        self.assertEqual(ec.slope_power_kw(14.0, 0.0, 10.0), 0.0)
+        self.assertEqual(ec.slope_power_kw(0.0, 5.0, 10.0), 0.0)         # sin masa conocida no se inventa nada
+        self.assertGreater(ec.slope_power_kw(20.0, 5.0, 10.0), ec.slope_power_kw(10.0, 5.0, 10.0))
+
+    def test_parte_de_la_potencia(self):
+        self.assertAlmostEqual(ec.slope_share(33.25, 100.0), 0.3325)
+        self.assertEqual(ec.slope_share(500.0, 100.0), 1.0)
+        self.assertIsNone(ec.slope_share(5.0, 0.0))
+        self.assertIsNone(ec.slope_share(5.0, 4.0))                      # potencia demasiado baja para fiarse
+
+    def test_en_bajada_nunca_se_recomienda_acelerar(self):
+        prof = ec.resolve_speed_profile('SOWER', '')
+        llano = ec.recommend_speed(8.0, 40.0, 3.0, 0.0, prof)
+        self.assertGreater(llano['speed'], 8.0)
+        bajada = ec.recommend_speed(8.0, 40.0, 3.0, 5.0, prof, pitch_deg=-5.0)
+        self.assertEqual((bajada['speed'], bajada['limited_by']), (8.0, 'bajada'))
+        subida = ec.recommend_speed(8.0, 40.0, 3.0, 5.0, prof, pitch_deg=5.0)
+        self.assertGreater(subida['speed'], 8.0)
+
+    def test_pendiente_se_muestra_con_peso_y_potencia(self):
+        d = payload(pitch=5.0, roll=-2.0, totalMassT=14.0, speed=10.0)
+        row = {c['id']: c for c in ec.protection_checks(d, ec.resolve_speed_profile('SOWER', ''))}['slope']
+        self.assertIn('↗5.0°', row['value'])
+        self.assertIn('↔2.0°', row['value'])
+        self.assertIn('14.0 t', row['limit'])
+        self.assertIn('+33 kW', row['limit'])
+        d = payload(pitch=-4.0, totalMassT=14.0, speed=10.0)
+        row = {c['id']: c for c in ec.protection_checks(d, ec.resolve_speed_profile('SOWER', ''))}['slope']
+        self.assertIn('↘4.0°', row['value'])
+        self.assertIn('-', row['limit'].split('·')[-1])
+
+    def test_analyze_live_separa_la_carga_de_la_pendiente(self):
+        d = payload(pitch=5.0, totalMassT=14.0, speed=10.0, powerKW=100.0, motorLoad=80.0)
+        r = ec.analyze_live(d)
+        self.assertAlmostEqual(r['slope_kw'], 33.25, places=1)
+        self.assertAlmostEqual(r['slope_share'], 0.3325, places=3)
+        self.assertAlmostEqual(r['load_flat'], 80.0 * (1 - 0.3325), places=1)
+        self.assertTrue(any('Subida de 5°' in a['text'] for a in r['advice']))
+
+    def test_consejo_de_bajada_pesada(self):
+        r = ec.analyze_live(payload(pitch=-9.0, totalMassT=16.0, speed=6.0))
+        txt = [a for a in r['advice'] if 'Bajada' in a['text']]
+        self.assertEqual(len(txt), 1)
+        self.assertEqual(txt[0]['severity'], 'warn')
+        self.assertIn('16.0 t', txt[0]['text'])
+
+    def test_en_bajada_la_carga_baja_no_penaliza(self):
+        llano = ec.analyze_live(payload(motorLoad=18.0, speed=6.0))
+        bajada = ec.analyze_live(payload(motorLoad=18.0, speed=6.0, pitch=-6.0))
+        self.assertEqual(llano['parts']['load'], 0.0)
+        self.assertIsNone(bajada['parts']['load'])
+        self.assertGreater(bajada['score'], llano['score'])
+
+    def test_sin_trabajo_no_hay_pendiente_calculada(self):
+        r = ec.analyze_live(payload(pitch=5.0, totalMassT=14.0, implementLowered=False, powerKW=100.0))
+        self.assertEqual(r['slope_kw'], 0.0)
+        self.assertIsNone(r['load_flat'])
+
+
+class TestPedal(unittest.TestCase):
+    BINS = [
+        {'v': 2, 'n': 100, 'avgSpeed': 2.5, 'avgLoad': 40, 'avgFuelLh': 20, 'avgSlip': 2, 'avgRpm': 2000, 'avgAccel': 20.0},
+        {'v': 4, 'n': 100, 'avgSpeed': 4.5, 'avgLoad': 60, 'avgFuelLh': 25, 'avgSlip': 3, 'avgRpm': 2000, 'avgAccel': 30.0},
+        {'v': 6, 'n': 100, 'avgSpeed': 6.5, 'avgLoad': 75, 'avgFuelLh': 30, 'avgSlip': 4, 'avgRpm': 2000, 'avgAccel': 40.0},
+        {'v': 8, 'n': 2, 'avgSpeed': 8.5, 'avgLoad': 80, 'avgFuelLh': 31, 'avgSlip': 4, 'avgRpm': 2000, 'avgAccel': 99.0},
+    ]
+
+    def test_interpola_entre_intervalos(self):
+        self.assertAlmostEqual(ec.pedal_for_speed(self.BINS, 3.5), 25.0)
+        self.assertAlmostEqual(ec.pedal_for_speed(self.BINS, 4.5), 30.0)
+        self.assertAlmostEqual(ec.pedal_for_speed(self.BINS, 5.5), 35.0)
+
+    def test_ignora_intervalos_con_pocas_muestras(self):
+        self.assertIsNone(ec.pedal_for_speed(self.BINS, 8.5))            # el bin de 8 km/h tiene solo 2 muestras
+
+    def test_no_extrapola_fuera_de_lo_grabado(self):
+        self.assertIsNone(ec.pedal_for_speed(self.BINS, 12.0))
+        self.assertIsNone(ec.pedal_for_speed(self.BINS, 0.5))
+
+    def test_sin_datos(self):
+        self.assertIsNone(ec.pedal_for_speed([], 5.0))
+        self.assertIsNone(ec.pedal_for_speed(self.BINS[:1], 2.5))        # con un solo punto no hay curva
+        self.assertIsNone(ec.pedal_for_speed([{'n': 50, 'avgSpeed': 3, 'avgAccel': None}] * 3, 3.0))
+
+    def test_analyze_live_da_pedal_actual_y_recomendado(self):
+        hist = {'bins': self.BINS}
+        r = ec.analyze_live(payload(speed=3.5, motorLoad=60.0, accelerator=22.0, workType='HARVESTER'), hist=hist)
+        self.assertEqual(r['pedal'], 22.0)
+        f = lambda v: ec.pedal_for_speed(self.BINS, v)
+        # cambio de pedal que la curva asocia al cambio de velocidad, sumado al pedal real
+        self.assertAlmostEqual(r['rec_pedal'], 22.0 + f(r['rec']['speed']) - f(3.5), places=1)
+        self.assertGreater(r['rec_pedal'], 22.0)
+        self.assertTrue(any(a['text'].startswith('Pedal:') for a in r['advice']), r['advice'])
+
+    def test_si_no_hay_que_cambiar_de_velocidad_no_se_toca_el_pedal(self):
+        # Bajando: la gravedad ya empuja (pedal 12 % a 4,5 km/h cuando el historial dice 30 %); no se debe mandar pisar
+        hist = {'bins': self.BINS}
+        r = ec.analyze_live(payload(speed=4.5, motorLoad=18.0, accelerator=12.0, workType='HARVESTER', pitch=-6.0), hist=hist)
+        self.assertEqual(r['rec']['speed'], 4.5)
+        self.assertEqual(r['rec_pedal'], 12.0)
+        self.assertFalse(any(a['text'].startswith('Pedal:') for a in r['advice']))
+
+    def test_el_pedal_recomendado_se_queda_en_0_100(self):
+        hist = {'bins': self.BINS}
+        r = ec.analyze_live(payload(speed=3.5, motorLoad=40.0, accelerator=95.0, workType='HARVESTER'), hist=hist)
+        self.assertLessEqual(r['rec_pedal'], 100.0)
+
+    def test_sin_historial_no_inventa_el_pedal(self):
+        r = ec.analyze_live(payload(accelerator=40.0))
+        self.assertEqual(r['pedal'], 40.0)
+        self.assertIsNone(r['rec_pedal'])
+        self.assertFalse(any(a['text'].startswith('Pedal:') for a in r['advice']))
+
+    def test_el_pedal_se_limita_a_0_100(self):
+        self.assertEqual(ec.analyze_live(payload(accelerator=250.0))['pedal'], 100.0)
+
+    def test_el_historial_guarda_el_pedal_medio_por_intervalo(self):
+        import tempfile as _t
+        d = _t.mkdtemp()
+        os.makedirs(os.path.join(d, 'campo_1'))
+        with open(os.path.join(d, 'campo_1', '2026-10-31_x.jsonl'), 'w') as f:
+            for acc in (20, 30):
+                for _ in range(10):
+                    s = _sample(4.5, 60, 30, campo=1)
+                    s['accelerator'] = acc
+                    f.write(json.dumps(s) + '\n')
+        ec._file_cache.clear()
+        g = ec.load_history(d)[0]
+        self.assertEqual(g['bins'][0]['avgAccel'], 25.0)
+        # y se conserva al fusionar campos
+        m = ec.merge_final_groups([g, dict(g, campo=2)])
+        self.assertEqual(m['bins'][0]['avgAccel'], 25.0)
+
+
+class TestMoreRealisticRules(unittest.TestCase):
+    """Reglas copiadas de MoreRealistic (MR_Motorized.lua, MR_Plow.lua, MR_Cultivator.lua, MR_VehicleMotor.lua)."""
+
+    def test_consumo_por_regimen(self):
+        # régimen de máxima potencia 2000 rpm → ventana económica 1500-2000 rpm
+        self.assertEqual(ec.rpm_fuel_factor(1800, 2000), 1.0)
+        self.assertEqual(ec.rpm_fuel_factor(1500, 2000), 1.0)
+        self.assertEqual(ec.rpm_fuel_factor(2000, 2000), 1.0)
+        self.assertAlmostEqual(ec.rpm_fuel_factor(900, 2000), 1.10, places=2)     # 600 rpm por debajo de 1500: +10 %
+        self.assertAlmostEqual(ec.rpm_fuel_factor(2300, 2000), 1.15, places=2)    # 300 rpm por encima: +15 %
+        self.assertEqual(ec.rpm_fuel_factor(1800, 0), 1.0)                        # sin dato no se penaliza
+
+    def test_puntuacion_rpm_usa_el_consumo_si_hay_regimen_pico(self):
+        self.assertEqual(ec.score_rpm(1800, 1700, 2300, peak_rpm=2000), 100.0)
+        self.assertAlmostEqual(ec.score_rpm(2300, 1700, 2300, peak_rpm=2000), 100 / 1.15, places=1)
+        # aunque esté dentro de la banda de potencia, pasarse del pico cuesta combustible
+        self.assertLess(ec.score_rpm(2250, 1700, 2300, peak_rpm=2000), 90)
+        # sin régimen pico se mantiene el criterio de la banda
+        self.assertEqual(ec.score_rpm(2250, 1700, 2300), 100.0)
+
+    def test_fila_de_regimen_dice_cuanto_combustible_cuesta(self):
+        prof = ec.resolve_speed_profile('SOWER', '')
+        rows = {c['id']: c for c in ec.protection_checks(payload(engineSpeed=2300, mrPeakPowerRpm=2000, maxRpm=2600), prof)}
+        self.assertEqual(rows['rpm']['status'], 'ok')
+        self.assertIn('+15 % combustible', rows['rpm']['limit'])
+
+    def test_desgaste_del_apero(self):
+        self.assertAlmostEqual(ec.tool_wear_index(12, 12), 1.0)
+        self.assertAlmostEqual(ec.tool_wear_index(6, 12), 0.5 ** 1.5)             # a mitad de límite, 35 %
+        self.assertLess(ec.tool_wear_index(8, 12), ec.tool_wear_index(10, 12))
+        self.assertEqual(ec.tool_wear_index(5, 0), 0.0)
+
+    def test_limite_de_velocidad_del_juego(self):
+        self.assertEqual(ec.game_speed_limit({'speedLimit': 12.0}), 12.0)
+        self.assertIsNone(ec.game_speed_limit({'speedLimit': 0}))                 # el mod manda 0 si no hay límite
+        self.assertIsNone(ec.game_speed_limit({'speedLimit': 45.0}))              # velocidad del vehículo, no de una herramienta
+        self.assertIsNone(ec.game_speed_limit({}))
+
+    def test_el_limite_del_juego_manda_en_el_perfil(self):
+        r = ec.analyze_live(payload(workType='SOWER', speed=10.0, speedLimit=12.0))
+        self.assertEqual(r['profile']['max'], 12.0)
+        self.assertEqual(r['profile']['source'], ec.GAME_LIMIT_SOURCE)
+        self.assertLessEqual(r['profile']['idealHi'], 10.2)                       # 85 % del límite
+
+    def test_el_limite_manual_mas_bajo_gana(self):
+        r = ec.analyze_live(payload(workType='SOWER', speedLimit=12.0), max_speed=9.0)
+        self.assertEqual((r['profile']['max'], r['profile']['source']), (9.0, 'límite manual'))
+        r = ec.analyze_live(payload(workType='SOWER', speedLimit=12.0), max_speed=15.0)
+        self.assertEqual(r['profile']['max'], 12.0)
+
+    def test_sin_limite_del_juego_se_usa_la_referencia(self):
+        r = ec.analyze_live(payload(workType='SOWER', speedLimit=0))
+        self.assertEqual(r['profile']['source'], 'tipo de trabajo')
+
+    def test_cosechadora_segun_mr(self):
+        p = ec.resolve_speed_profile('HARVESTER', 'MR Massey Ferguson MF 8570 Cabezal')
+        self.assertEqual(p['max'], 12.0)         # maxFieldThreshingSpeed del mf8570.xml
+
+    def test_desgaste_solo_en_arado_y_cultivador_con_limite_real(self):
+        def row(work, **kw):
+            d = payload(workType=work, speed=6.0, **kw)
+            prof = ec.analyze_live(d)['profile']
+            return {c['id']: c for c in ec.protection_checks(d, prof)}['speed']['limit']
+        self.assertIn('desgaste 35 %', row('PLOW', speedLimit=12.0))
+        self.assertIn('desgaste 35 %', row('CULTIVATOR', speedLimit=12.0))
+        self.assertNotIn('desgaste', row('SOWER', speedLimit=12.0))
+        self.assertNotIn('desgaste', row('PLOW'))                                 # con límite estimado no se afirma nada
+
+    def test_la_curva_del_pedal_debe_ser_creciente(self):
+        # Con marchas el pedal manda el régimen, no la velocidad: la curva no sirve y no se recomienda nada
+        caos = [{'v': i, 'n': 50, 'avgSpeed': 2.5 + 2 * i, 'avgLoad': 50, 'avgFuelLh': 20, 'avgSlip': 2, 'avgRpm': 1900,
+                 'avgAccel': a} for i, a in enumerate((60.0, 30.0, 75.0, 40.0))]
+        self.assertIsNone(ec.pedal_for_speed(caos, 4.5))
+        creciente = [dict(b, avgAccel=a) for b, a in zip(caos, (20.0, 30.0, 41.0, 52.0))]
+        self.assertIsNotNone(ec.pedal_for_speed(creciente, 4.5))
+
+    def test_con_dos_puntos_no_hay_curva(self):
+        dos = [{'v': 1, 'n': 50, 'avgSpeed': 2.5, 'avgAccel': 20.0}, {'v': 2, 'n': 50, 'avgSpeed': 4.5, 'avgAccel': 30.0}]
+        self.assertIsNone(ec.pedal_for_speed(dos, 3.5))
+
+
+class TestAutoContext(unittest.TestCase):
+    def test_ancho_manual_gana_al_del_juego(self):
+        self.assertEqual(ec.effective_width({'workWidth': 9.04}, {}), (9.0, 'juego'))
+        self.assertEqual(ec.effective_width({'workWidth': 9.04}, {'width': 12.0}), (12.0, 'manual'))
+        self.assertEqual(ec.effective_width({}, {}), (0.0, None))
+        self.assertEqual(ec.effective_width({'workWidth': 0}, None), (0.0, None))
+
+    def test_precio_en_orden_de_prioridad(self):
+        save = {'diesel_price': 1.5}
+        self.assertEqual(ec.effective_price({'fuelPricePerLiter': 1.8}, {'price_manual': 2.0}, save), (2.0, 'manual'))
+        self.assertEqual(ec.effective_price({'fuelPricePerLiter': 1.8}, {}, save), (1.8, 'juego'))
+        self.assertEqual(ec.effective_price({}, {}, save), (1.5, 'partida'))
+        self.assertEqual(ec.effective_price({}, {}, None), (ec.DEFAULT_DIESEL_PRICE, 'base del juego'))
+
+    def test_el_ancho_auto_alimenta_los_calculos(self):
+        w, _ = ec.effective_width({'workWidth': 6.0}, {})
+        r = ec.analyze_live(payload(speed=10.0, fuelUsagePerHour=30.0), width_m=w, price=1.5)
+        self.assertAlmostEqual(r['ha_per_h'], 6.0)
+        self.assertAlmostEqual(r['cost_per_ha'], 7.5)
+
+    def _save(self, root, name, mtime, difficulty='NORMAL', fuel=2, diesel=(1500, 1500)):
+        d = os.path.join(root, name)
+        os.makedirs(d)
+        with open(os.path.join(d, 'careerSavegame.xml'), 'w', encoding='utf-8') as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?><careerSavegame><settings><savegameName>Mi partida</savegameName>'
+                    '<mapTitle>Alma, Missouri</mapTitle><economicDifficulty>%s</economicDifficulty><fuelUsage>%d</fuelUsage>'
+                    '</settings></careerSavegame>' % (difficulty, fuel))
+        periods = ''.join('<period period="P%d">%d</period>' % (i, v) for i, v in enumerate(diesel))
+        with open(os.path.join(d, 'economy.xml'), 'wb') as f:
+            f.write(codecs.BOM_UTF8 + ('<?xml version="1.0" encoding="utf-8"?><economy><fillTypes>'
+                    '<fillType fillType="WHEAT"><history><period period="P0">337</period></history></fillType>'
+                    '<fillType fillType="DIESEL"><history>%s</history></fillType></fillTypes></economy>' % periods).encode())
+        os.utime(os.path.join(d, 'careerSavegame.xml'), (mtime, mtime))
+        return d
+
+    def test_lee_la_ultima_partida_guardada(self):
+        root = tempfile.mkdtemp()
+        self._save(root, 'savegame1', 2000, difficulty='NORMAL', fuel=2)
+        self._save(root, 'savegame2', 1000, difficulty='HARD', fuel=3, diesel=(3000, 3000))
+        os.makedirs(os.path.join(root, 'savegameBackup'))                    # no es una partida
+        info = ec.read_savegame_info(root)
+        self.assertEqual((info['name'], info['map'], info['difficulty'], info['fuel_usage']), ('Mi partida', 'Alma, Missouri', 'NORMAL', 2))
+        self.assertEqual(info['diesel_price'], 1.5)                           # 1500 por 1000 L (con BOM en el XML)
+        self.assertTrue(info['dir'].endswith('savegame1'))
+
+    def test_precio_medio_si_cambia_por_epoca(self):
+        root = tempfile.mkdtemp()
+        self._save(root, 'savegame1', 1000, diesel=(1400, 1600))
+        self.assertEqual(ec.read_savegame_info(root)['diesel_price'], 1.5)
+
+    def test_sin_partidas_o_xml_roto(self):
+        self.assertIsNone(ec.read_savegame_info(os.path.join(tempfile.mkdtemp(), 'nada')))
+        self.assertIsNone(ec.read_savegame_info(tempfile.mkdtemp()))
+        root = tempfile.mkdtemp()
+        d = os.path.join(root, 'savegame1')
+        os.makedirs(d)
+        with open(os.path.join(d, 'careerSavegame.xml'), 'w') as f:
+            f.write('<careerSavegame><settings>')                              # truncado
+        info = ec.read_savegame_info(root)
+        self.assertIsNone(info['diesel_price'])                                # no lanza, devuelve lo que pudo
+
+    def test_seguimiento_del_campo(self):
+        t = ec.FieldTracker(hold_s=15)
+        self.assertIsNone(t.update(0, 0.0))
+        self.assertEqual(t.update(13, 1.0), 13)
+        self.assertEqual(t.update(0, 5.0), 13)          # sale un momento del campo: se mantiene
+        self.assertEqual(t.update(0, 15.5), 13)
+        self.assertIsNone(t.update(0, 17.0))            # pasados 15 s sin campo: ya no hay
+        self.assertEqual(t.update(14, 18.0), 14)
+        self.assertEqual(t.update(13, 19.0), 13)        # cambia de campo al instante
+
+
+class TestAccumulator(unittest.TestCase):
+    def test_integra_litros_y_hectareas(self):
+        acc = ec.SessionAccumulator()
+        for _ in range(3600):     # 1 hora a 1 s
+            acc.update(payload(speed=10.0, fuelUsagePerHour=30.0), 1.0, width_m=6.0, score=80)
+        self.assertAlmostEqual(acc.liters, 30.0, places=2)
+        self.assertAlmostEqual(acc.hectares, 6.0, places=2)
+        self.assertAlmostEqual(acc.km, 10.0, places=2)
+        self.assertAlmostEqual(acc.liters_per_ha, 5.0, places=2)
+        self.assertEqual(acc.avg_score, 80)
+        self.assertAlmostEqual(acc.avg_speed, 10.0)
+
+    def test_no_cuenta_fuera_de_trabajo(self):
+        acc = ec.SessionAccumulator()
+        acc.update(payload(implementLowered=False), 1.0, 6.0)
+        acc.update(payload(workType='TRANSPORT'), 1.0, 6.0)
+        self.assertEqual(acc.work_s, 0.0)
+        self.assertIsNone(acc.liters_per_ha)
+
+    def test_dt_se_limita(self):
+        acc = ec.SessionAccumulator()
+        acc.update(payload(), 500.0, 6.0)      # corte de conexión largo: no inventa 500 s
+        self.assertEqual(acc.work_s, 2.0)
+
+    def test_sobrecarga_y_patinaje(self):
+        acc = ec.SessionAccumulator()
+        acc.update(payload(motorLoad=105, mrAvgDrivenWheelsSlip=0.2), 1.0)
+        acc.update(payload(), 1.0)
+        self.assertAlmostEqual(acc.overload_pct, 50.0)
+        self.assertAlmostEqual(acc.high_slip_pct, 50.0)
+        self.assertEqual(acc.max_load, 105)
+
+    def test_reset(self):
+        acc = ec.SessionAccumulator()
+        acc.update(payload(), 1.0, 6.0)
+        acc.reset()
+        self.assertEqual((acc.work_s, acc.liters, acc.hectares), (0.0, 0.0, 0.0))
+
+
+def _sample(speed, load, fuel, slip=3.0, campo=13, implement='Cabezal', vehicle='MF 8570', work='HARVESTER'):
+    return {'tractorId': vehicle, 'implementName': implement, 'workType': work, 'campo': campo,
+            'speed': speed, 'motorLoad': load, 'fuelUsage': fuel, 'rpm': 2000,
+            'wheelSlipRL': slip, 'wheelSlipRR': slip}
+
+
+class TestHistory(unittest.TestCase):
+    def setUp(self):
+        ec._file_cache.clear()
+        self.tmp = tempfile.mkdtemp()
+
+    def write(self, dname, fname, samples, raw_tail=''):
+        d = os.path.join(self.tmp, dname)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, fname), 'w', encoding='utf-8') as f:
+            for s in samples:
+                f.write(json.dumps(s) + '\n')
+            f.write(raw_tail)
+
+    def test_vacio_o_inexistente(self):
+        self.assertEqual(ec.load_history(os.path.join(self.tmp, 'nada')), [])
+        self.assertEqual(ec.load_history(self.tmp), [])
+
+    def test_agrega_por_campo_y_bins(self):
+        self.write('campo_13', '2026-10-30_x.jsonl',
+                   [_sample(3.2, 60, 30)] * 40 + [_sample(5.5, 80, 36)] * 40)
+        self.write('campo_27', '2026-10-31_x.jsonl', [_sample(4.0, 70, 33, campo=27)] * 70)
+        groups = ec.load_history(self.tmp)
+        self.assertEqual(len(groups), 2)
+        g13 = next(g for g in groups if g['campo'] == 13)
+        self.assertEqual(g13['samples'], 80)
+        self.assertEqual(g13['avgLoad'], 70.0)
+        self.assertEqual([b['v'] for b in g13['bins']], [3, 5])
+        self.assertEqual(g13['lastDate'], '2026-10-30')
+        self.assertAlmostEqual(g13['hours'], 0.02, places=2)
+
+    def test_sin_campo_es_none_y_se_ignoran_lineas_rotas_y_carpetas_ajenas(self):
+        self.write('sin_campo', '2026-10-30_x.jsonl', [_sample(4, 70, 30, campo=None)] * 5, raw_tail='{"speed": 3,')
+        self.write('otra_cosa', 'a.jsonl', [_sample(4, 70, 30)] * 5)
+        groups = ec.load_history(self.tmp)
+        self.assertEqual(len(groups), 1)
+        self.assertIsNone(groups[0]['campo'])
+        self.assertEqual(groups[0]['samples'], 5)
+
+    def test_muestras_incompletas_se_descartan(self):
+        self.write('campo_1', '2026-10-30_x.jsonl', [{'speed': 5, 'workType': 'SOWER'}, _sample(5, 70, 20, campo=1)])
+        self.assertEqual(ec.load_history(self.tmp)[0]['samples'], 1)
+
+    def test_cache_detecta_archivo_que_crece(self):
+        self.write('campo_13', 'a.jsonl', [_sample(4, 70, 30)] * 10)
+        self.assertEqual(ec.load_history(self.tmp)[0]['samples'], 10)
+        self.write('campo_13', 'a.jsonl', [_sample(4, 70, 30)] * 25)
+        self.assertEqual(ec.load_history(self.tmp)[0]['samples'], 25)
+
+    def test_select_exacto_y_fallback_a_todos(self):
+        self.write('campo_13', 'a.jsonl', [_sample(4, 60, 30)] * 100)
+        self.write('campo_27', 'a.jsonl', [_sample(4, 80, 30, campo=27)] * 100)
+        groups = ec.load_history(self.tmp)
+
+        g, scope = ec.select_history(groups, 'MF 8570', 'Cabezal', 'HARVESTER', 13)
+        self.assertEqual((scope, g['campo'], g['avgLoad']), ('campo', 13, 60.0))
+
+        g, scope = ec.select_history(groups, 'MF 8570', 'Cabezal', 'HARVESTER', 99)   # campo sin datos
+        self.assertEqual((scope, g['samples'], g['avgLoad']), ('todos', 200, 70.0))
+
+        g, scope = ec.select_history(groups, 'MF 8570', 'Cabezal', 'HARVESTER', None)
+        self.assertEqual(scope, 'todos')
+
+        self.assertEqual(ec.select_history(groups, 'Otro', 'Cabezal', 'HARVESTER', 13), (None, None))
+
+    def test_select_exige_muestras_minimas(self):
+        self.write('campo_13', 'a.jsonl', [_sample(4, 60, 30)] * 10)
+        groups = ec.load_history(self.tmp)
+        self.assertEqual(ec.select_history(groups, 'MF 8570', 'Cabezal', 'HARVESTER', 13), (None, None))
+
+
+class TestConfig(unittest.TestCase):
+    def test_precio_por_defecto_es_el_del_juego(self):
+        self.assertEqual(ec.DEFAULT_DIESEL_PRICE, 1.5)
+
+    def test_el_precio_antiguo_no_cuenta_como_manual(self):
+        # versiones anteriores guardaban 'price' (era solo un valor por defecto): ahora el precio es automático
+        p = os.path.join(tempfile.mkdtemp(), 'cfg.json')
+        with open(p, 'w') as f:
+            json.dump({'price': 1.0, 'implements': {'X': {'width': 6, 'max_speed': 0}}}, f)
+        cfg = ec.load_config(p)
+        self.assertEqual(cfg['price_manual'], 0.0)
+        self.assertEqual(cfg['implements']['X']['width'], 6.0)
+
+    def test_ida_y_vuelta(self):
+        path = os.path.join(tempfile.mkdtemp(), 'sub', 'cfg.json')
+        cfg = {'price_manual': 1.4, 'implements': {'Sembradora': {'width': 12.0, 'max_speed': 15.0}}}
+        ec.save_config(path, cfg)
+        self.assertEqual(ec.load_config(path), cfg)
+
+    def test_archivo_inexistente_o_corrupto(self):
+        d = tempfile.mkdtemp()
+        self.assertEqual(ec.load_config(os.path.join(d, 'no.json')), {'price_manual': 0.0, 'implements': {}})
+        bad = os.path.join(d, 'bad.json')
+        with open(bad, 'w') as f:
+            f.write('{no es json')
+        self.assertEqual(ec.load_config(bad), {'price_manual': 0.0, 'implements': {}})
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=1)

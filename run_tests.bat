@@ -28,6 +28,16 @@ if %errorlevel% neq 0 (
     echo [ERROR] Los tests de Python fallaron.
     exit /b %errorlevel%
 )
+python Scripts\test_efficiency_core.py
+if %errorlevel% neq 0 (
+    echo [ERROR] Los tests de eficiencia fallaron.
+    exit /b %errorlevel%
+)
+python Scripts\test_telemetry_source.py
+if %errorlevel% neq 0 (
+    echo [ERROR] Los tests de la fuente local (pipe) fallaron.
+    exit /b %errorlevel%
+)
 
 echo.
 echo ====================================================

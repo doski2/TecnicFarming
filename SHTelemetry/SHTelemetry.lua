@@ -358,6 +358,17 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 			-- Usar abs() para mostrar la magnitud del pedal sin importar la dirección.
 			SHTelemetry.Telemetry.accelerator = math.min(100, math.abs(acceleratorPedal) * 100)
 
+			-- Límite de velocidad efectivo (km/h): el mínimo entre el vehículo y sus herramientas; MoreRealistic
+			-- lo recorta además en cosechadoras y empacadoras según el caudal (VehicleMotor.getSpeedLimit,
+			-- MR_VehicleMotor.lua). math.huge = sin límite → se envía 0.
+			SHTelemetry.Telemetry.speedLimit = 0
+			if engine ~= nil and engine.getSpeedLimit ~= nil then
+				local okLim, lim = pcall(function() return engine:getSpeedLimit() end)
+				if okLim and type(lim) == "number" and lim > 0 and lim < 99 then
+					SHTelemetry.Telemetry.speedLimit = lim
+				end
+			end
+
 			-- isVehicleBroken: usa el mismo spec_wearable ya leído para vehicleDamageAmount.
 			-- Fallback: desgaste >= 100% (wearTotalAmount >= 1)
 			if wearableSpec ~= nil then

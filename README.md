@@ -90,6 +90,32 @@ Ver **[ESTRUCTURA_PROYECTO.md](./ESTRUCTURA_PROYECTO.md)**.
 - Zona ecológica según consumo
 - Indicadores de rendimiento
 
+### Eficiencia v2 (GUI de escritorio en Python)
+
+`start_eficiencia.bat` abre una sola pantalla (tkinter, sin instalar nada) que responde a "¿a qué velocidad
+trabajar con este vehículo, herramienta y campo?". **No necesita el backend Node**: la GUI recibe la telemetría
+del mod por la Named Pipe `\\.\pipe\SHTelemetry` (el mod no cambia) y graba las sesiones en `Data/sessions`
+con el mismo formato que el backend. Solo uno de los dos puede tener la pipe: si el backend ya está en marcha,
+la GUI lo detecta y lee de él (`--source auto|pipe|http`).
+
+- Puntuación 0-100 (carga, velocidad, patinaje, RPM, combustible por hectárea) y velocidad recomendada.
+- Pedal del acelerador: el actual y el recomendado para la velocidad objetivo, calculado con la curva pedal→velocidad de tu historial.
+- Peso e inclinación: potencia que cuesta la pendiente (m·g·sen θ·v), carga «sin pendiente» y avisos de subida/bajada (en bajada nunca recomienda acelerar).
+- L/ha, ha/h, coste por hectárea y autonomía; acumulado de la sesión.
+- Histórico por velocidad (desde `Data/sessions`) con la mejor velocidad que no sobrecarga ni patina.
+- Protección de maquinaria: carga, temperatura, régimen, patinaje, límite del apero, desgaste, pendiente y depósito.
+- Tabla vehículo × herramienta × campo.
+
+Todo lo de la barra superior se detecta solo con el mod (casillas vacías = automático; escribir un valor lo fuerza a mano y se guarda en `Data/efficiency_config.json`):
+
+- **Campo:** por la posición del vehículo (parcela → campo del juego). En «Auto» también decide en qué carpeta se graba.
+- **Ancho de trabajo:** el de la herramienta enganchada (marcas de IA y áreas de trabajo, como la dirección automática del juego).
+- **Velocidad máxima:** el límite efectivo que calcula el juego (con MoreRealistic incluye el recorte de cosechadoras y empacadoras).
+- **Gasoil:** el precio que cobra el juego; si el mod no lo envía, el de tu última partida guardada (`economy.xml`) y, si no, 1,50 €/L.
+- El pie de la pantalla muestra la partida leída (mapa, dificultad económica y ajuste de consumo).
+
+Los campos nuevos del mod (`fieldId`, `workWidth`, `speedLimit`, `fuelPricePerLiter`) requieren cargar la versión actual de `SHTelemetry`. Los umbrales y las velocidades de referencia son orientativos: están en `Scripts/efficiency_core.py`.
+
 ---
 
 ## 🛠️ Stack Tecnológico

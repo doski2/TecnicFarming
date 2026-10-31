@@ -102,6 +102,12 @@ app.get('/api/telemetry/status', (req, res) => {
   });
 });
 
+// Último payload completo (el mismo que recibe el dashboard por WebSocket).
+// Lo usa la GUI de escritorio en Python (Scripts/efficiency_gui.py) sin dependencias externas.
+app.get('/api/telemetry/current', (req, res) => {
+  res.json(telemetryService.getCurrentData());
+});
+
 // Manejar conexiones en el namespace
 nsp.on('connection', (socket) => {
   logger.info(`✓ Cliente conectado a ${telemetryNamespace}: ${socket.id}`);

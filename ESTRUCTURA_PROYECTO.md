@@ -135,4 +135,7 @@ FS25 -> Named Pipe \\.\pipe\SHTelemetry -> telemetry.js -> Socket.io /telemetry 
 | `Tests/frontend_logic.test.js`     | Tests de logica de gauges                   |
 | `Tests/mock_telemetry_provider.js` | Simulador de telemetria sin FS25            |
 | `Scripts/analyze_session.py`       | Analiza sesiones JSONL y actualiza perfiles |
+| `Scripts/efficiency_gui.py`        | GUI eficiencia v2 (start_eficiencia.bat)    |
+| `Scripts/efficiency_core.py`       | Calculos de eficiencia y proteccion         |
+| `Scripts/telemetry_source.py`      | Pipe local sin backend y grabador JSONL     |
 | `Data/sessions/`                   | Archivos `.jsonl` grabados en partida       |

@@ -585,6 +585,103 @@ end
 -- FUNCIÓN PRINCIPAL: CAPTURAR TODAS LAS EXTENSIONES
 -- ============================================================================
 
+-- ============================================================================
+-- CONTEXTO AUTOMÁTICO: campo, ancho de trabajo y precio del gasoil
+-- ============================================================================
+-- Evita que el usuario tenga que teclearlos. Todo va con pcall en el llamador; cada dato falla por separado.
+
+function SHTelemetry:captureContextData(vehicle, telemetry)
+	if vehicle == nil then return end
+
+	-- Campo: posición → parcela → campo. Es lo que hace el mod oficial Precision Farming
+	-- (AdditionalFieldBuyInfo.lua): farmland.field y field:getId(), el número que se ve en el juego.
+	telemetry.farmlandId = 0
+	telemetry.fieldId = 0
+	if g_farmlandManager ~= nil and telemetry.vehiclePositionX ~= nil then
+		local okF, farmland = pcall(function()
+			return g_farmlandManager:getFarmlandAtWorldPosition(telemetry.vehiclePositionX, telemetry.vehiclePositionZ)
+		end)
+		if okF and farmland ~= nil then
+			telemetry.farmlandId = farmland.id or 0
+			if farmland.field ~= nil and farmland.field.getId ~= nil then
+				local okId, fid = pcall(function() return farmland.field:getId() end)
+				if okId and type(fid) == "number" then telemetry.fieldId = fid end
+			end
+		end
+	end
+
+	-- Ancho de trabajo (m) = el mayor entre las marcas de IA y las áreas de trabajo de los implementos
+	-- enganchados; misma lógica que AIAutomaticSteering:getAttacherToolWorkingWidth() del juego.
+	local width = 0
+	local root = vehicle.rootVehicle or vehicle
+	for _, v in pairs(root.childVehicles or {}) do
+		if v.getAIMarkers ~= nil then
+			if v.updateAIMarkerWidth ~= nil then pcall(function() v:updateAIMarkerWidth() end) end
+			local okM, _, _, _, _, markerWidth = pcall(function() return v:getAIMarkers() end)
+			if okM and type(markerWidth) == "number" then width = math.max(width, markerWidth) end
+		end
+		if v.getAIWorkAreaWidth ~= nil then
+			local okW, areaWidth = pcall(function() return v:getAIWorkAreaWidth() end)
+			if okW and type(areaWidth) == "number" then width = math.max(width, areaWidth) end
+		end
+	end
+	telemetry.workWidth = width
+
+	-- Precio del gasoil por litro tal y como lo cobra el juego (dificultad económica incluida)
+	telemetry.fuelPricePerLiter = 0
+	if g_currentMission ~= nil and g_currentMission.economyManager ~= nil and FillType ~= nil then
+		local okP, price = pcall(function() return g_currentMission.economyManager:getPricePerLiter(FillType.DIESEL) end)
+		if okP and type(price) == "number" then telemetry.fuelPricePerLiter = price end
+	end
+
+	-- Ajuste de consumo de la partida (MR: 1 = la mitad, 2 = real, 3 = 2,5 veces)
+	if g_currentMission ~= nil and g_currentMission.missionInfo ~= nil and g_currentMission.missionInfo.fuelUsage ~= nil then
+		telemetry.fuelUsageSetting = g_currentMission.missionInfo.fuelUsage
+	end
+
+	-- Carga transportada: todo lo que hay en depósitos y cajas que no sea combustible (remolques, tolvas, cubas).
+	-- Sirve para distinguir transporte vacío y cargado. Masa = litros × masa por litro (t/L), como en FillUnit.lua.
+	local notCargo = {}
+	if FillType ~= nil then
+		for _, name in ipairs({"DIESEL", "DEF", "ELECTRICCHARGE", "METHANE", "AIR"}) do
+			if FillType[name] ~= nil then notCargo[FillType[name]] = true end
+		end
+	end
+	local cargoLiters, cargoCapacity, cargoMassT = 0, 0, 0
+	for _, v in pairs(root.childVehicles or {}) do
+		if v.getFillUnits ~= nil then
+			local okU, units = pcall(function() return v:getFillUnits() end)
+			if okU and type(units) == "table" then
+				for _, unit in ipairs(units) do
+					-- ¿La unidad admite algo que no sea combustible?
+					local isCargo = false
+					if type(unit.supportedFillTypes) == "table" then
+						for ftIndex in pairs(unit.supportedFillTypes) do
+							if not notCargo[ftIndex] then isCargo = true break end
+						end
+					end
+					local capacity = unit.capacity
+					if isCargo and type(capacity) == "number" and capacity > 0 and capacity < 1e9 then
+						cargoCapacity = cargoCapacity + capacity
+						local ft = unit.fillType
+						if type(unit.fillLevel) == "number" and ft ~= nil and not notCargo[ft] then
+							cargoLiters = cargoLiters + unit.fillLevel
+							local okD, desc = pcall(function() return g_fillTypeManager:getFillTypeByIndex(ft) end)
+							if okD and desc ~= nil and type(desc.massPerLiter) == "number" then
+								cargoMassT = cargoMassT + unit.fillLevel * desc.massPerLiter
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	telemetry.cargoLiters = cargoLiters
+	telemetry.cargoCapacityL = cargoCapacity
+	telemetry.cargoPct = cargoCapacity > 0 and math.min(100, cargoLiters / cargoCapacity * 100) or 0
+	telemetry.cargoMassT = cargoMassT
+end
+
 function SHTelemetry:captureExtendedData(vehicle, telemetry)
 	if vehicle == nil then return end
 	
@@ -601,6 +698,10 @@ function SHTelemetry:captureExtendedData(vehicle, telemetry)
 	
 	pcall(function()
 		SHTelemetry:captureWheelData(vehicle, telemetry)
+	end)
+
+	pcall(function()
+		SHTelemetry:captureContextData(vehicle, telemetry)
 	end)
 	
 	-- Descubrimiento genérico (comentado por defecto ya que puede ser verboso)

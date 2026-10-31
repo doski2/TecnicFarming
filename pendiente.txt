@@ -1,4 +1,3 @@
 pendiente:
-1.auto detectar el campo a la hora de grabar.
-2.cuando ya tenemos algo grabado hace la media automaticamente? con los resultados 
-anteriores?
+1.revisa luas mod para optimizar y elimiar carga si no se usa
+2.

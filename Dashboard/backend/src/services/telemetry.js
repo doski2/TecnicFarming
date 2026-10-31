@@ -12,6 +12,21 @@ export const RECORDABLE_WORK_TYPES = new Set([
   'HARVESTER', 'SOWER', 'CULTIVATOR', 'PLOW', 'MOWER', 'BALER', 'SPRAYER', 'FERTILIZER', 'FIELDWORK'
 ]);
 
+/** Transporte (vacío o cargado): se graba por encima de esta velocidad; maniobras y paradas no aportan. */
+export const TRANSPORT_MIN_SPEED_KMH = 3;
+
+/**
+ * Qué se graba ahora (única fuente de verdad): 'work' = trabajo en campo (apero bajado y en movimiento),
+ * 'transport' = desplazamiento sin trabajar (cualquier vehículo con el apero subido o remolque), o null.
+ */
+export function recordKind(data) {
+  if (data.isInVehicle === false) return null;
+  const speed = Math.abs(data.speed || 0);
+  if (RECORDABLE_WORK_TYPES.has(data.workType) && data.implementLowered && speed >= 0.3) return 'work';
+  if (!data.implementLowered && speed >= TRANSPORT_MIN_SPEED_KMH) return 'transport';
+  return null;
+}
+
 /** Ruta Windows \\.\pipe\NAME — tolera .env con escapes duplicados (\\\\.\\pipe\\...) */
 export function resolvePipeName() {
   const raw = (process.env.NAMED_PIPE_NAME || 'SHTelemetry').trim().replace(/^["']|["']$/g, '');
@@ -95,6 +110,16 @@ export default class TelemetryService {
       implementName: '',
       implementLowered: false,
       implementWorking: false,
+      speedLimit: 0,
+      farmlandId: 0,
+      fieldId: 0,
+      workWidth: 0,
+      fuelPricePerLiter: 0,
+      fuelUsageSetting: 0,
+      cargoMassT: 0,
+      cargoPct: 0,
+      cargoLiters: 0,
+      cargoCapacityL: 0,
       workType: 'TRANSPORT',
       cropType: '',
       isMotorStarted: false,
@@ -335,6 +360,12 @@ export default class TelemetryService {
     if (obj.mrAvgDrivenWheelsSlip !== undefined) this.currentData.mrAvgDrivenWheelsSlip = obj.mrAvgDrivenWheelsSlip;
     if (obj.cropType !== undefined) this.currentData.cropType = obj.cropType;
     if (obj.accelerator !== undefined) this.currentData.accelerator = obj.accelerator;
+    if (obj.speedLimit !== undefined) this.currentData.speedLimit = obj.speedLimit;
+    // Contexto detectado por el mod: campo (por posición), ancho de la herramienta y precio del gasoil
+    for (const k of ['farmlandId', 'fieldId', 'workWidth', 'fuelPricePerLiter', 'fuelUsageSetting',
+                     'cargoMassT', 'cargoPct', 'cargoLiters', 'cargoCapacityL']) {
+      if (obj[k] !== undefined) this.currentData[k] = obj[k];
+    }
     if (obj.speed !== undefined) this.currentData.speed = obj.speed;
     if (obj.gearName !== undefined) this.currentData.gear = obj.gearName;
     if (obj.gearGroupName !== undefined) this.currentData.gearGroupName = obj.gearGroupName || '';
@@ -420,19 +451,15 @@ export default class TelemetryService {
    */
   /** Única fuente de verdad de "grabando": misma condición que _logSample + datos reales. */
   _isRecording(data) {
-    return !!(this.isRealData && data.telemetrySource !== 'mock' && data.isInVehicle !== false
-      && RECORDABLE_WORK_TYPES.has(data.workType)
-      && data.implementLowered && Math.abs(data.speed || 0) >= 0.3);
+    return !!(this.isRealData && data.telemetrySource !== 'mock' && recordKind(data));
   }
 
   _logSample(data) {
-    // Grabar cuando el implemento está bajado Y el vehículo se mueve (> 0.3 km/h)
-    // No filtramos por implementWorking — la detección Lua puede ser conservadora (spec_cutter.isWorking
-    // es false en cabeceras o al inicio del pase antes de tocar el cultivo)
-    if (data.isInVehicle === false) return;
-    if (!RECORDABLE_WORK_TYPES.has(data.workType)) return;
-    const speed = Math.abs(data.speed || 0);
-    if (!data.implementLowered || speed < 0.3) return;
+    // Trabajo: implemento bajado Y vehículo en movimiento (> 0.3 km/h). No filtramos por implementWorking:
+    // la detección Lua puede ser conservadora (spec_cutter.isWorking es false en cabeceras o al inicio del pase).
+    // Transporte: sin trabajar y a más de TRANSPORT_MIN_SPEED_KMH; se guarda aparte del campo (sin_campo).
+    const kind = recordKind(data);
+    if (!kind) return;
 
     const now = Date.now();
     if (now - this._lastLogMs < 1000) return;
@@ -441,8 +468,12 @@ export default class TelemetryService {
     // Construir ruta: Data/sessions/campo_3/YYYY-MM-DD_Vehiculo_WorkType.jsonl
     const today     = new Date().toISOString().slice(0, 10);
     const safeName  = (data.vehicleName || 'unknown').replace(/[^a-zA-Z0-9_\-]/g, '_');
-    const workType  = (data.workType    || 'TRANSPORT');
-    const campoDir  = this._activeCampo > 0 ? `campo_${this._activeCampo}` : 'sin_campo';
+    const workType  = kind === 'transport' ? 'TRANSPORT' : (data.workType || 'TRANSPORT');
+    // Campo elegido a mano; si no hay, el detectado por posición (el selector manual manda siempre).
+    // El transporte no pertenece a ningún campo.
+    const campo     = kind === 'transport' ? -1
+      : (this._activeCampo > 0 ? this._activeCampo : (data.fieldId > 0 ? data.fieldId : -1));
+    const campoDir  = campo > 0 ? `campo_${campo}` : 'sin_campo';
     const sessionDir = join(DATA_DIR, campoDir);
     const fileName  = `${today}_${safeName}_${workType}.jsonl`;
     const filePath  = join(sessionDir, fileName);
@@ -470,9 +501,9 @@ export default class TelemetryService {
 
     const sample = {
       ts:             Math.floor(now / 1000),
-      campo:          this._activeCampo > 0 ? this._activeCampo : null,
+      campo:          campo > 0 ? campo : null,
       tractorId:      data.vehicleName   || '',
-      workType:       data.workType      || 'TRANSPORT',
+      workType,
       cropType:       data.cropType       || '',
       implementName:  data.implementName || '',
       rpm:            data.rpm           || 0,
@@ -489,7 +520,10 @@ export default class TelemetryService {
       totalMassT:     totalKN > 0 ? +(totalKN / 9.81).toFixed(2) : (data.totalMassT || 0),
       frontAxleLoad:  +frontKN.toFixed(2),
       frontAxleRatio: totalKN > 0 ? +(frontKN / totalKN).toFixed(3) : 0.5,
-      transmissionType: data.transmissionType || 'manual'
+      transmissionType: data.transmissionType || 'manual',
+      cargoMassT:     +(data.cargoMassT || 0).toFixed(2),   // t transportadas (0 = vacío)
+      cargoPct:       +(data.cargoPct   || 0).toFixed(1),   // % de la capacidad de carga
+      speedLimit:     +(data.speedLimit || 0).toFixed(1)    // límite efectivo del juego (0 = sin límite)
     };
 
     try {

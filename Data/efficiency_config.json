@@ -1,0 +1,10 @@
+{
+  "price_manual": 0.0,
+  "implements": {
+    "MR Massey Ferguson MF 8570 Cabezal": {
+      "width": 0.0,
+      "max_speed": 0.0,
+      "auto_width": 6.0
+    }
+  }
+}
