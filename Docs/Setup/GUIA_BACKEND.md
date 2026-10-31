@@ -1,112 +1,58 @@
-# 📝 Guía de Inicio Rápido - Backend Node.js
+# 📝 Backend Node.js (opcional)
 
-## 1️⃣ Instalar Dependencias
+La GUI de escritorio no necesita el backend: en modo local ella misma crea la pipe y graba. El backend sigue disponible como alternativa
+(lee la pipe, graba las sesiones y sirve el último payload por HTTP). **Solo un programa puede tener la Named Pipe.**
 
-```bash
-```
-
-Instalará:
-
-- `express` — Servidor HTTP
-- `socket.io` — WebSocket tiempo real
-- `dotenv` — Variables de entorno
-
-## 2️⃣ Crear Archivo .env
-
-```bash
-```
-
-**Edita `.env` con tus valores** (generalmente son correctos por defecto):
-
-```env
-```
-
-## 3️⃣ Iniciar Servidor
-
-```bash
-```
-
-Deberías ver:
-
-═══════════════════════════════════════════
-🚀 Dashboard FS25 Backend iniciado
-═══════════════════════════════════════════
-✓ HTTP/WebSocket escuchando: <http://127.0.0.1:8080>
-✓ Socket.io namespace: /telemetry
-✓ Update frequency: 16.66ms (60 FPS)
-
-## 4️⃣ Abrir Dashboard
-
-En tu navegador:
-
-<http://localhost:8080>
-
-## 🔍 Monitoreo
-
-### Console Output
-
-- `✓ Cliente conectado: ...` — WebSocket conectado
-- `✓ Servidor escuchando en Named Pipe` — Esperando datos de SHTelemetry
-- `✓ SHTelemetry conectado a Named Pipe` — Datos reales del juego
-
-### Chrome DevTools (F12)
-
-**Console:**
-
-```javascript
-```
-
-**Network → WS:**
-
-- Debe haber conexión `/socket.io`
-- Mensajes telemetría cada 16.66ms
-
-## 🐛 Troubleshooting
-
-### "Port already in use"
-
-```bash
-```
-
-### "Named Pipe no disponible"
-
-→ El backend sigue activo pero espera conexión. Opciones:
-
-1. Activa SHTelemetry en FS25 y entra en partida
-2. Usa el simulador: `node Tests\mock_telemetry_provider.js` (desde la raíz del proyecto)
-
-### "npm: command not found"
-
-→ Instala Node.js desde <https://nodejs.org/>
-
-## 📊 Datos de Prueba
-
-El servidor envía datos como:
-
-```json
-```
-
-## ✅ Verificación de Conexión
-
-1. Abre <http://localhost:8080>
-2. Abre DevTools (F12 → Console)
-3. Deberías ver:
-
-   ✓ Conectado al servidor de telemetría
-   ✓ UIUpdater inicializado
-
-## 🧪 Tests del backend
+## Arranque
 
 ```bat
+install.bat          :: una vez: npm install y .env
+start.bat            :: backend + GUI conectada al backend
+stop_dashboard.bat   :: cierra el backend (el proceso que escucha en el puerto 8080)
 ```
 
-Valida parseo JSON, EMA de masa, chunks parciales y mapeo de tracción. Para la suite completa (58
-tests), ejecuta `run_tests.bat` desde la raíz.
+También a mano: `cd Dashboard\backend` y `npm start`. Deberías ver `✓ Servidor escuchando en Named Pipe` y
+`✓ HTTP escuchando en: http://127.0.0.1:8080`.
 
-Ver **[TESTING.md](./TESTING.md)**.
+## Configuración (`Dashboard/backend/.env`)
 
-## 🚀 Próximos Pasos
+| Variable              | Por defecto               | Descripción                                          |
+| --------------------- | ------------------------- | ---------------------------------------------------- |
+| `SOCKET_IO_PORT`      | `8080`                    | Puerto HTTP (nombre heredado; ya no hay Socket.io)   |
+| `HOST`                | `127.0.0.1`               | Interfaz (solo local por defecto)                    |
+| `NAMED_PIPE_NAME`     | `SHTelemetry`             | Nombre de la pipe (el mod usa `SHTelemetry`)         |
+| `UPDATE_FREQUENCY_MS` | `33` (≈30 Hz, como el mod) | Frecuencia de emisión                                |
 
-- [ ] Confirmar datos en vivo en Dashboard
-- [ ] Ejecutar `run_tests.bat` tras cambios en `telemetry.js`
-- [ ] Revisar logs en `Dashboard/backend/logs/` si hay errores
+## API
+
+| Ruta | Método | Descripción |
+| --- | --- | --- |
+| `/` | GET | Texto que indica dónde está la interfaz |
+| `/api/health` | GET | Estado del servidor |
+| `/api/config` | GET | Frecuencia de emisión |
+| `/api/telemetry/status` | GET | Estado de la pipe y del vehículo actual |
+| `/api/telemetry/current` | GET | Último payload completo (lo usa la GUI en modo backend) |
+
+El campo de grabación es siempre el que detecta el mod por la posición del vehículo. El contrato del payload está en
+[PAYLOAD_TELEMETRIA.md](./PAYLOAD_TELEMETRIA.md).
+
+## Logs
+
+`Dashboard/backend/logs/debug.log` (el anterior pasa a `debug.prev.log` al arrancar).
+
+## Solución de problemas
+
+- **«Port already in use»:** hay otro backend en el 8080. Ejecuta `stop_dashboard.bat`.
+- **«Named Pipe no disponible (EADDRINUSE)»:** otro programa (la GUI en modo local, otra copia del backend) tiene la pipe.
+- **El backend espera datos:** activa SHTelemetry en FS25 y entra en partida, o usa el simulador: `node Tests\mock_telemetry_provider.js`.
+- **`npm: command not found`:** instala Node.js desde <https://nodejs.org/>.
+
+## Tests del backend
+
+```bat
+cd Dashboard\backend
+npm test
+```
+
+Valida parseo JSON, EMA de masa, chunks parciales, mapeo de tracción y la grabación (trabajo y transporte). Ver
+**[TESTING.md](./TESTING.md)**.

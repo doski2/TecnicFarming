@@ -68,9 +68,8 @@ echo ═════════════════════════
 echo.
 echo 🚀 Próximos pasos:
 echo.
-echo    1. Abre una terminal en: Dashboard\backend
-echo    2. Ejecuta: npm start
-echo    3. Abre en navegador: http://localhost:8080
+echo    1. Solo la GUI (sin backend): ejecuta start_eficiencia.bat
+echo    2. Con backend: ejecuta start.bat (abre tambien la GUI)
 echo.
 echo 📖 Documentación: Docs\Setup\INSTALACION.md
 echo.

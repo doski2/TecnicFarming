@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync, unlinkSync, existsSync, rmdirSync } from 'fs';
 import { dirname } from 'path';
-import TelemetryService, { resolvePipeName } from '../src/services/telemetry.js';
+import TelemetryService, { resolvePipeName, recordKind } from '../src/services/telemetry.js';
 
 const { computeMrAvgDrivenWheelsSlip } = TelemetryService;
 
@@ -263,11 +263,12 @@ describe('toClientPayload', () => {
 });
 
 describe('_logSample', () => {
-  test('no graba sin implemento bajado o con speed baja', () => {
+  test('no graba trabajo sin implemento bajado o con speed baja (ni transporte a poca velocidad)', () => {
     const svc = new TelemetryService(mockLogger);
     svc._activeCampo = 1;
     const data = validLogSample();
     data.implementLowered = false;
+    data.speed = 1.5;                       // maniobra: por debajo del mínimo de transporte
     svc._logSample(data);
     assert.strictEqual(svc._sessionFile, null);
 
@@ -380,6 +381,43 @@ describe('isInVehicle (B1)', () => {
     }
   });
 
+  test('recordKind: trabajo, transporte o nada', () => {
+    const base = { isInVehicle: true, workType: 'SOWER', implementLowered: true, speed: 5 };
+    assert.strictEqual(recordKind(base), 'work');
+    assert.strictEqual(recordKind({ ...base, speed: 0.1 }), null);
+    assert.strictEqual(recordKind({ ...base, implementLowered: false, speed: 2.9 }), null);
+    assert.strictEqual(recordKind({ ...base, implementLowered: false, speed: 3 }), 'transport');
+    // el apero subido de camino al campo es transporte aunque el implemento sea de trabajo
+    assert.strictEqual(recordKind({ ...base, workType: 'HARVESTER', implementLowered: false, speed: 18 }), 'transport');
+    // remolque y vehículo sin implemento (el mod los clasifica como TRANSPORT / UNKNOWN)
+    assert.strictEqual(recordKind({ ...base, workType: 'TRANSPORT', implementLowered: false, speed: 30 }), 'transport');
+    assert.strictEqual(recordKind({ ...base, workType: 'UNKNOWN', implementLowered: false, speed: 30 }), 'transport');
+    // marcha atrás cuenta por valor absoluto; fuera del vehículo no se graba
+    assert.strictEqual(recordKind({ ...base, implementLowered: false, speed: -8 }), 'transport');
+    assert.strictEqual(recordKind({ ...base, isInVehicle: false }), null);
+    // tipo desconocido con el apero "bajado" no es trabajo
+    assert.strictEqual(recordKind({ ...base, workType: 'UNKNOWN' }), null);
+  });
+
+  test('graba el transporte en sin_campo con workType TRANSPORT y la carga', () => {
+    const svc = new TelemetryService(mockLogger);
+    svc._activeCampo = 7;                   // aunque haya un campo elegido: el transporte no es de ningún campo
+    svc._lastLogMs = 0;
+    svc._logSample({ ...validLogSample(), workType: 'CULTIVATOR', implementLowered: false, speed: 22,
+      fieldId: 43, cargoMassT: 18.5, cargoPct: 82.3, speedLimit: 40 });
+    const filePath = svc._sessionFile;
+    assert.ok(filePath && filePath.includes('sin_campo') && filePath.endsWith('_TRANSPORT.jsonl'), String(filePath));
+    try {
+      const s = JSON.parse(readFileSync(filePath, 'utf8').trim().split('\n').pop());
+      assert.strictEqual(s.workType, 'TRANSPORT');
+      assert.strictEqual(s.campo, null);
+      assert.deepStrictEqual([s.cargoMassT, s.cargoPct, s.speedLimit], [18.5, 82.3, 40]);
+      assert.strictEqual(s.speed, 22);
+    } finally {
+      unlinkSync(filePath);                 // el vehículo del test ('MF_8570') no existe en partidas reales
+    }
+  });
+
   test('_logSample no graba si isInVehicle es false', () => {
     const svc = new TelemetryService(mockLogger);
     svc._logSample({ ...validLogSample(), isInVehicle: false });
@@ -406,7 +444,7 @@ describe('isRecording y sessionSamples (B4/B8)', () => {
     assert.strictEqual(svc.getCurrentData().isRecording, false);
   });
 
-  test('no graba transporte ni tipo desconocido (solo trabajo en campo)', () => {
+  test('con el apero bajado, TRANSPORT y UNKNOWN no son trabajo en campo', () => {
     const svc = new TelemetryService(mockLogger);
     svc.isRealData = true;
     svc._activeCampo = 1;
@@ -430,6 +468,15 @@ describe('isRecording y sessionSamples (B4/B8)', () => {
     const svc2 = new TelemetryService(mockLogger);
     svc2.parseData({ wheelTraction: [{}, {}, { longSlip: 0.2 }, { longSlip: 0.4 }] });
     assert.ok(Math.abs(svc2.getCurrentData().mrAvgDrivenWheelsSlip - 0.3) < 1e-9);
+  });
+
+  test('isRecording también es verdadero en transporte (vacío o cargado)', () => {
+    const svc = new TelemetryService(mockLogger);
+    svc.isRealData = true;
+    svc.parseData({ speed: 25, implementLowered: false, workType: 'TRANSPORT', telemetrySource: 'fs25' });
+    assert.strictEqual(svc.getCurrentData().isRecording, true);
+    svc.parseData({ speed: 1 });
+    assert.strictEqual(svc.getCurrentData().isRecording, false);
   });
 
   test('payload incluye sessionSamples', () => {

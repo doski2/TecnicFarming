@@ -277,11 +277,11 @@ Si `margenHoras < 1` → **"Justo, acelera"** (ámbar)
 
 ### Fase B — Análisis Python 🔄
 
-- [x] Crear `Scripts/analyze_session.py` — estadísticas por sesión, distribuciones carga/velocidad
+- [x] ~~`Scripts/analyze_session.py`~~ (retirado el 2026-10-31 junto con la API web): estadísticas por sesión y distribuciones; la GUI agrega las sesiones por velocidad en `efficiency_core.py`
 - [x] `recommended_accelerator` — promedio acelerador en zona óptima de carga (70–85 %)
-- [x] Perfil acumulado campo+workType (`campo_profiles.json`) — promedio ponderado entre sesiones
+- [x] ~~Perfil acumulado campo+workType (`campo_profiles.json`)~~ (retirado el 2026-10-31); la recomendación sale del historial por velocidad
 - [x] Validar correlaciones — `recommended_accelerator` funciona correctamente en prueba real
-- [x] Integración en dashboard — banda de perfil histórico + hint en pestaña marcha
+- [x] ~~Integración en dashboard web~~ (retirada el 2026-10-31); la GUI de escritorio calcula su propia recomendación desde `Data/sessions`
 - [ ] Crear `Analysis/field_heatmap.py` — mapa de calor `posX/Z + slip`
 - [ ] Crear `Analysis/weather_window.py` — ventana de siembra antes de lluvia
 - [ ] Revisar resultados con múltiples sesiones acumuladas
@@ -294,9 +294,8 @@ Si `margenHoras < 1` → **"Justo, acelera"** (ámbar)
 
 ### Fase D — Dashboard IA ⏳
 
-- [x] Panel IA construido (`ia-tab.html`) — telemetría en tiempo real + análisis por sesión
-- [x] Panel de archivos grabados por campo — listar, analizar, eliminar
-- [x] Pestaña marcha con hint acelerador basado en análisis histórico
+- [x] ~~Panel IA web (`ia-tab.html`), panel de archivos y pestaña marcha~~ (retirados el 2026-10-31 con el dashboard web). Sustituidos por la
+  GUI de escritorio (`Scripts/efficiency_gui.py`): velocidad y pedal recomendados, histórico por velocidad y tabla vehículo × herramienta × campo
 - [ ] Visualizar mapa de calor del campo
 - [ ] Alertas en tiempo real basadas en modelo
 - [ ] Predicción de ventana de siembra

@@ -7,7 +7,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // __dirname = Dashboard/backend/src/services/  → 4 niveles arriba = raíz del proyecto
 const DATA_DIR = join(__dirname, '..', '..', '..', '..', 'Data', 'sessions');
 
-/** Tipos de trabajo que se graban: solo trabajo en campo (TRANSPORT y UNKNOWN no aportan al análisis). */
+/** Tipos de implemento cuyo trabajo en campo se graba (con el apero bajado). El transporte se graba aparte: ver recordKind. */
 export const RECORDABLE_WORK_TYPES = new Set([
   'HARVESTER', 'SOWER', 'CULTIVATOR', 'PLOW', 'MOWER', 'BALER', 'SPRAYER', 'FERTILIZER', 'FIELDWORK'
 ]);
@@ -60,7 +60,7 @@ export default class TelemetryService {
     this.pendingObject = '';
     this._lastLogMs = 0;   // throttle logger a 1 muestra/s
     this._sessionFile = null; // ruta del .jsonl activo
-    this._activeCampo = -1;   // campo seleccionado desde el frontend (-1 = sin campo)
+    this._activeCampo = -1;   // campo forzado a mano (-1 = automático: el detectado por el mod por la posición)
     this._sessionSamples = 0; // muestras grabadas en el archivo de sesión activo
     this._massEma = null;     // EMA de totalMassT — filtra oscilaciones dinámicas de carga de rueda
     this._emitInterval = null;
@@ -128,26 +128,6 @@ export default class TelemetryService {
       telemetrySource: '',
       timestamp: Date.now()
     };
-  }
-
-  /** Cambia el campo activo; la próxima muestra abrirá un archivo nuevo. */
-  setActiveCampo(campo) {
-    this._activeCampo = campo;
-    this._sessionFile = null;
-    this._sessionSamples = 0;
-  }
-
-  /** Ruta del .jsonl de la sesión activa (o null). */
-  getSessionFile() {
-    return this._sessionFile;
-  }
-
-  /** Suelta la sesión activa si coincide con `filePath` (p. ej. al borrar el archivo). */
-  releaseSessionFile(filePath) {
-    if (this._sessionFile === filePath) {
-      this._sessionFile = null;
-      this._sessionSamples = 0;
-    }
   }
 
   /**
@@ -588,7 +568,7 @@ export default class TelemetryService {
   }
 
   /**
-   * Payload unificado para WebSocket — aliases que antes mapeaba el frontend.
+   * Payload unificado (GET /api/telemetry/current) con los alias que usa la GUI.
    */
   toClientPayload(data) {
     const wheelTraction = TelemetryService.ensureWheelTraction(data.wheelTraction);

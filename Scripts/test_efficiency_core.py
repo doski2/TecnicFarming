@@ -279,7 +279,7 @@ class TestAnalyzeLive(unittest.TestCase):
         self.assertIsNotNone(r['score'])
 
     def test_sin_trabajo_no_puntua(self):
-        r = ec.analyze_live(payload(implementLowered=False))
+        r = ec.analyze_live(payload(implementLowered=False, speed=1.0))      # maniobra: ni trabajo ni transporte
         self.assertFalse(r['working'])
         self.assertIsNone(r['score'])
         self.assertEqual(r['grade'], 'Sin datos')
@@ -364,7 +364,7 @@ class TestSlopeAndWeight(unittest.TestCase):
         self.assertGreater(bajada['score'], llano['score'])
 
     def test_sin_trabajo_no_hay_pendiente_calculada(self):
-        r = ec.analyze_live(payload(pitch=5.0, totalMassT=14.0, implementLowered=False, powerKW=100.0))
+        r = ec.analyze_live(payload(pitch=5.0, totalMassT=14.0, implementLowered=False, speed=1.0, powerKW=100.0))
         self.assertEqual(r['slope_kw'], 0.0)
         self.assertIsNone(r['load_flat'])
 
@@ -512,6 +512,26 @@ class TestMoreRealisticRules(unittest.TestCase):
         self.assertNotIn('desgaste', row('SOWER', speedLimit=12.0))
         self.assertNotIn('desgaste', row('PLOW'))                                 # con límite estimado no se afirma nada
 
+    def test_cvt_deja_pasar_el_limite_por_el_patinaje(self):
+        # MR_WheelsUtil.lua (CVT): velocidad objetivo = límite × (1 + patinaje). Con patinaje 10 %, 13 km/h sobre 12 no es un exceso.
+        def estado(**kw):
+            d = payload(workType='SOWER', speedLimit=12.0, mrAvgDrivenWheelsSlip=0.10, **kw)
+            prof = ec.analyze_live(d)['profile']
+            row = {c['id']: c for c in ec.protection_checks(d, prof)}['speed']['status']
+            crit = any(a['severity'] == 'crit' and 'Pasas del límite' in a['text'] for a in ec.analyze_live(d)['advice'])
+            return row, crit
+        self.assertEqual(estado(speed=13.0, transmissionType='cvt'), ('warn', False))      # 13 < 12 × 1,10
+        self.assertEqual(estado(speed=13.5, transmissionType='cvt'), ('crit', True))        # 13,5 > 13,2
+        self.assertEqual(estado(speed=13.0, transmissionType='manual'), ('crit', True))     # con marchas no hay tolerancia
+        self.assertEqual(estado(speed=13.0), ('crit', True))
+
+    def test_la_tolerancia_cvt_solo_aplica_al_limite_real_del_juego(self):
+        d = payload(workType='SOWER', transmissionType='cvt', mrAvgDrivenWheelsSlip=0.10)
+        prof_ref = ec.resolve_speed_profile('SOWER', '')                                    # límite estimado
+        self.assertEqual(ec.speed_cap(d, prof_ref), prof_ref['max'])
+        prof_juego = ec.resolve_speed_profile('SOWER', '', 12.0, ec.GAME_LIMIT_SOURCE)
+        self.assertAlmostEqual(ec.speed_cap(d, prof_juego), 13.2)
+
     def test_la_curva_del_pedal_debe_ser_creciente(self):
         # Con marchas el pedal manda el régimen, no la velocidad: la curva no sirve y no se recomienda nada
         caos = [{'v': i, 'n': 50, 'avgSpeed': 2.5 + 2 * i, 'avgLoad': 50, 'avgFuelLh': 20, 'avgSlip': 2, 'avgRpm': 1900,
@@ -595,6 +615,163 @@ class TestAutoContext(unittest.TestCase):
         self.assertIsNone(t.update(0, 17.0))            # pasados 15 s sin campo: ya no hay
         self.assertEqual(t.update(14, 18.0), 14)
         self.assertEqual(t.update(13, 19.0), 13)        # cambia de campo al instante
+
+
+def tbin(v, speed, load, fuel, accel=40.0, n=60):
+    return {'v': v, 'n': n, 'avgSpeed': speed, 'avgLoad': load, 'avgFuelLh': fuel, 'avgSlip': 3, 'avgRpm': 1900, 'avgAccel': accel}
+
+
+class TestTransport(unittest.TestCase):
+    def tpayload(self, **kw):
+        d = dict(workType='TRANSPORT', implementName='Remolque', implementLowered=False, speed=30.0, motorLoad=55.0,
+                 fuelUsagePerHour=15.0, accelerator=45.0, cargoMassT=0.0, cargoPct=0.0, mrAvgDrivenWheelsSlip=0.03)
+        d.update(kw)
+        return payload(**d)
+
+    def test_estado_de_carga(self):
+        self.assertEqual(ec.cargo_state(0, 0), 'empty')
+        self.assertEqual(ec.cargo_state(9.9, 0.5), 'empty')
+        self.assertEqual(ec.cargo_state(10, 0), 'loaded')
+        self.assertEqual(ec.cargo_state(0, 1.0), 'loaded')
+        self.assertEqual(ec.cargo_state(None, None), 'empty')
+
+    def test_modos(self):
+        self.assertEqual(ec.work_mode(payload()), 'work')
+        self.assertEqual(ec.work_mode(self.tpayload()), 'transport')
+        self.assertEqual(ec.work_mode(self.tpayload(speed=2.9)), 'idle')
+        self.assertEqual(ec.work_mode(self.tpayload(speed=-12.0)), 'transport')            # marcha atrás
+        self.assertEqual(ec.work_mode(self.tpayload(isInVehicle=False)), 'idle')
+        # camino al campo con el apero de trabajo subido: transporte
+        self.assertEqual(ec.work_mode(payload(workType='CULTIVATOR', implementLowered=False, speed=18.0)), 'transport')
+
+    def test_consumo_por_distancia(self):
+        r = ec.analyze_live(self.tpayload(), price=1.5)
+        self.assertEqual(r['mode'], 'transport')
+        self.assertFalse(r['working'])
+        self.assertTrue(r['moving'])
+        self.assertAlmostEqual(r['l_per_100km'], 50.0)                     # 15 L/h a 30 km/h
+        self.assertAlmostEqual(r['cost_per_100km'], 75.0)
+        self.assertIsNone(r['l_per_ha'])
+        self.assertIsNotNone(r['score'])
+        self.assertEqual(r['cargo'], 'empty')
+
+    def test_autonomia_en_km(self):
+        r = ec.analyze_live(self.tpayload(fuelLiters=100.0))
+        self.assertAlmostEqual(r['autonomy_km'], 200.0)                    # 100 L a 50 L/100 km
+
+    def test_el_apero_subido_no_impone_su_velocidad_de_trabajo(self):
+        arado = ec.analyze_live(payload(workType='PLOW', implementName='Arado', implementLowered=False, speed=25.0))
+        self.assertEqual(arado['profile']['max'], ec.SPEED_PROFILES['TRANSPORT']['max'])   # no los 14 km/h del arado
+        self.assertEqual(arado['mode'], 'transport')
+
+    def test_limite_del_remolque_en_carretera(self):
+        r = ec.analyze_live(self.tpayload(speedLimit=40.0))
+        self.assertEqual((r['profile']['max'], r['profile']['source']), (40.0, ec.GAME_LIMIT_SOURCE))
+        self.assertEqual(r['profile']['idealHi'], 38.0)                    # 95 % del límite
+        # en campo, un límite de 45 sería la velocidad del vehículo y se ignora
+        w = ec.analyze_live(payload(workType='SOWER', speedLimit=45.0))
+        self.assertEqual(w['profile']['source'], 'tipo de trabajo')
+
+    def test_pasarse_del_limite_es_critico(self):
+        r = ec.analyze_live(self.tpayload(speedLimit=40.0, speed=44.0))
+        self.assertEqual(r['advice'][0]['severity'], 'crit')
+        self.assertIn('del vehículo o remolque', r['advice'][0]['text'])
+
+    def test_no_dice_que_la_herramienta_rinde_poco_en_carretera(self):
+        r = ec.analyze_live(self.tpayload(speed=8.0))
+        self.assertFalse(any('herramienta rinde poco' in a['text'] for a in r['advice']))
+
+    def test_recomienda_la_velocidad_mas_economica_del_historial_segun_la_carga(self):
+        vacio = {'bins': [tbin(20, 20.5, 40, 9.0), tbin(30, 30.5, 55, 11.0), tbin(40, 40.5, 70, 14.0)], 'cargo': 'empty'}
+        cargado = {'bins': [tbin(15, 15.5, 55, 12.0), tbin(25, 25.5, 80, 20.0), tbin(35, 35.5, 97, 33.0)], 'cargo': 'loaded'}
+        # vacío: 9/20,5 = 0,44; 11/30,5 = 0,36; 14/40,5 = 0,35 L/km → 40 km/h
+        r = ec.analyze_live(self.tpayload(speed=30.0, motorLoad=55.0), hist=vacio, hist_alt=cargado)
+        self.assertEqual(r['rec']['origin'], 'historial')
+        self.assertEqual(r['best_bin']['v'], 40)
+        self.assertAlmostEqual(r['best_l_per_100km'], 14.0 / 40.5 * 100, places=1)
+        # cargado: a 35 km/h la carga pasa del 88 %, no es válido; 12/15,5 = 0,77 y 20/25,5 = 0,78 → 15 km/h
+        self.assertEqual(r['alt']['cargo'], 'loaded')
+        self.assertEqual(r['alt']['speed'], 15.5)
+        txt = [a['text'] for a in r['advice'] if a['text'].startswith('Transporte vacío')]
+        self.assertEqual(len(txt), 1, r['advice'])
+        self.assertIn('Cargado: ~16 km/h', txt[0])
+
+    def test_sin_historial_lo_dice(self):
+        r = ec.analyze_live(self.tpayload(speed=30.0, cargoPct=60.0, cargoMassT=12.0))
+        self.assertEqual(r['cargo'], 'loaded')
+        self.assertTrue(any('aún no hay historial' in a['text'] and 'cargado (12.0 t, 60 %)' in a['text'] for a in r['advice']), r['advice'])
+
+    def test_bajada_cargado_no_acelera(self):
+        hist = {'bins': [tbin(20, 20.5, 30, 9.0), tbin(30, 30.5, 40, 11.0), tbin(40, 40.5, 50, 14.0)], 'cargo': 'loaded'}
+        r = ec.analyze_live(self.tpayload(speed=25.0, pitch=-6.0, cargoPct=80.0, totalMassT=30.0), hist=hist)
+        self.assertEqual((r['rec']['speed'], r['rec']['limited_by']), (25.0, 'bajada'))
+        self.assertTrue(any('Bajada' in a['text'] and '30.0 t' in a['text'] for a in r['advice']))
+
+    def test_acumulador_de_transporte_separado(self):
+        work, trans = ec.SessionAccumulator(), ec.SessionAccumulator()
+        d_t = self.tpayload(speed=36.0, fuelUsagePerHour=18.0)
+        d_w = payload(speed=6.0, fuelUsagePerHour=20.0)
+        for _ in range(100):
+            for acc, flag in ((work, False), (trans, True)):
+                acc.update(d_t, 1.0, transport=flag)
+                acc.update(d_w, 1.0, width_m=6.0, transport=flag)
+        self.assertEqual((work.work_s, trans.work_s), (100.0, 100.0))
+        self.assertAlmostEqual(trans.km, 1.0)                              # 36 km/h durante 100 s
+        self.assertAlmostEqual(trans.liters_per_100km, (18.0 * 100 / 3600) / 1.0 * 100)
+        self.assertAlmostEqual(work.hectares, 6.0 * 6.0 / 10 * 100 / 3600)
+        self.assertIsNone(ec.SessionAccumulator().liters_per_100km)
+
+
+class TestTransportHistory(unittest.TestCase):
+    def setUp(self):
+        ec._file_cache.clear()
+        self.dir = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.dir, 'sin_campo'))
+
+    def write(self, name, cargo_pct, speed, n, implement='Remolque', fuel=12.0):
+        with open(os.path.join(self.dir, 'sin_campo', name), 'a', encoding='utf-8') as f:
+            for _ in range(n):
+                s = _sample(speed, 55, fuel, campo=None, implement=implement, work='TRANSPORT')
+                s.update(cargoPct=cargo_pct, cargoMassT=cargo_pct / 5.0, accelerator=45.0)
+                f.write(json.dumps(s) + '\n')
+
+    def test_vacio_y_cargado_son_grupos_distintos(self):
+        self.write('2026-10-31_MF_TRANSPORT.jsonl', 0.0, 32.0, 70)
+        self.write('2026-10-31_MF_TRANSPORT.jsonl', 80.0, 22.0, 90)
+        groups = ec.load_history(self.dir)
+        self.assertEqual(sorted(g['cargo'] for g in groups), ['empty', 'loaded'])
+        empty = next(g for g in groups if g['cargo'] == 'empty')
+        self.assertEqual((empty['workType'], empty['campo'], empty['samples'], empty['avgSpeed']), ('TRANSPORT', None, 70, 32.0))
+
+    def test_el_trabajo_no_tiene_estado_de_carga(self):
+        with open(os.path.join(self.dir, 'sin_campo', '2026-10-31_x_HARVESTER.jsonl'), 'w', encoding='utf-8') as f:
+            s = _sample(4.0, 60, 25, campo=None)
+            s.update(cargoPct=90.0, cargoMassT=9.0)                       # tolva llena: sigue siendo trabajo
+            f.write(json.dumps(s) + '\n')
+        self.assertEqual(ec.load_history(self.dir)[0]['cargo'], '')
+
+    def test_seleccion_por_estado_de_carga(self):
+        self.write('2026-10-31_MF_TRANSPORT.jsonl', 0.0, 32.0, 70)
+        self.write('2026-10-31_MF_TRANSPORT.jsonl', 80.0, 22.0, 90)
+        groups = ec.load_history(self.dir)
+        g, scope = ec.select_history(groups, 'MF 8570', 'Remolque', 'TRANSPORT', None, cargo='loaded')
+        self.assertEqual((g['cargo'], g['avgSpeed'], scope), ('loaded', 22.0, 'todos'))   # el transporte no tiene campo
+        g, _ = ec.select_history(groups, 'MF 8570', 'Remolque', 'TRANSPORT', None, cargo='empty')
+        self.assertEqual(g['avgSpeed'], 32.0)
+        # estando en un campo, el transporte (sin campo) se sigue encontrando
+        g, scope = ec.select_history(groups, 'MF 8570', 'Remolque', 'TRANSPORT', 13, cargo='empty')
+        self.assertEqual((g['avgSpeed'], scope), (32.0, 'todos'))
+
+    def test_con_otro_remolque_se_usa_el_historial_del_vehiculo(self):
+        self.write('2026-10-31_MF_TRANSPORT.jsonl', 0.0, 32.0, 70, implement='Remolque A')
+        groups = ec.load_history(self.dir)
+        self.assertEqual(ec.select_history(groups, 'MF 8570', 'Remolque B', 'TRANSPORT', None, cargo='empty'), (None, None))
+        g, scope = ec.select_history(groups, 'MF 8570', 'Remolque B', 'TRANSPORT', None, cargo='empty', any_implement=True)
+        self.assertEqual((g['implement'], scope), ('Remolque A', 'vehiculo'))
+
+    def test_el_pedal_medio_tambien_se_guarda_en_transporte(self):
+        self.write('2026-10-31_MF_TRANSPORT.jsonl', 0.0, 32.0, 70)
+        self.assertEqual(ec.load_history(self.dir)[0]['bins'][0]['avgAccel'], 45.0)
 
 
 class TestAccumulator(unittest.TestCase):

@@ -10,16 +10,19 @@
     "test": "node --test \"Tests/**/*.test.js\"",
     "build": "echo 'Build complete'"
   },
-  "keywords": ["farming-simulator", "telemetry", "websocket", "dashboard"],
+  "keywords": [
+    "farming-simulator",
+    "telemetry",
+    "named-pipe"
+  ],
   "author": "",
   "license": "MIT",
   "engines": {
     "node": ">=21.0.0"
   },
   "dependencies": {
-    "express": "^4.22.2",
-    "socket.io": "^4.8.3",
-    "dotenv": "^16.6.1"
+    "dotenv": "^16.6.1",
+    "express": "^4.22.2"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"

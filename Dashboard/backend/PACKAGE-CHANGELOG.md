@@ -11,6 +11,10 @@ Archivos relacionados:
 
 ---
 
+> **2026-10-31:** `socket.io` (y sus transitivas `engine.io`, `ws`, `socket.io-adapter`) se eliminó de las dependencias al retirar el
+> dashboard web. Las entradas de abajo que lo mencionan son historial y ya no se aplican.
+
+
 ## Estado actual
 
 | Campo                  | Valor                    |

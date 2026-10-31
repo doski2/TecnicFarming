@@ -1,8 +1,8 @@
 # Tracción Ruedas — Documentación Técnica
 
-Panel de telemetría por rueda en tiempo real. Muestra el estado individual de cada una de las 4
-ruedas del vehículo: carga de tracción, deslizamiento longitudinal, deslizamiento lateral, tipo de
-suelo y carga vertical.
+Telemetría por rueda en tiempo real: estado individual de cada una de las 4 ruedas del vehículo (carga de tracción, deslizamiento
+longitudinal y lateral, tipo de suelo y carga vertical). El panel web que lo mostraba se retiró el 2026-10-31; los datos siguen
+llegando en `wheelTraction[]` y se usan en la GUI (patinaje) y en la grabación (`wheelSlipRL/RR`, carga por eje).
 
 ---
 
@@ -14,11 +14,7 @@ suelo y carga vertical.
 | Archivo                                                 | Rol                                                                                 |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `SHTelemetry/SHTelemetry_Extensions.lua`                | Captura datos de rueda desde el SDK de FS25 y los campos `mrLast*` de MoreRealistic |
-| `Dashboard/backend/src/services/telemetry.js`           | Parsea el JSON recibido por la pipe y lo expone vía WebSocket                       |
-| `Dashboard/frontend/js/telemetry-client.js`             | Mapea los datos WebSocket al estado de la aplicación                                |
-| `Dashboard/frontend/js/dashboard.js`                    | Renderiza las barras, badges y valores en el DOM                                    |
-| `Dashboard/frontend/css/components.css`                 | Estilos de las barras y badges                                                      |
-| `Dashboard/frontend/sections/cards/wheel-traction.html` | Estructura HTML del panel                                                           |
+| `Dashboard/backend/src/services/telemetry.js`           | Parsea el JSON recibido por la pipe y lo expone por HTTP                       |
 
 ---
 
@@ -136,57 +132,7 @@ mueve a más de 0.2 km/h.
 > arrastrar en terreno blando húmedo). Esto afecta al valor `rrFx` que recibimos: en mojado las
 > ruedas motrices mostrarán un `rrFx` aproximadamente 0.75× el de las libres.
 
-## 5. Visualización en el Dashboard
-
-### 5.1 Panel principal
-
-```text
-```
-
-### 5.2 Elemento TRQ (Torque)
-
-- **Barra fill:** crece con el % de carga del motor redistribuido por peso
-- **Colores por umbral:**
-  - 0–50% → Teal (verde oscuro, zona eficiente)
-  - 51–80% → Ámbar (`.med`, carga media-alta)
-  - >80% → Naranja/rojo (`.high`, motor al límite)
-- **Valor numérico:** % entero a la derecha
-
-### 5.3 Elemento SLP (Slip longitudinal)
-
-- Fuente: `mrLastLongSlip` (MR) o `slip` (vanilla, siempre 0 en FS25)
-- Colores: normal → naranja-medio → rojo >40%
-- Valor: % entero (0–100)
-
-### 5.4 Elemento LAT (Slip lateral)
-
-- Fuente: `mrLastLatSlip` (solo con MR activo)
-- Oculto cuando MR no está disponible (`wt-hidden`)
-- Colores: igual que SLP pero umbral de alerta a 25%
-
-### 5.5 Badge de tipo de suelo
-
-- Posición: columna derecha, debajo del badge 4WD/FWD/RWD
-- Valores: `ROAD` (azul), `HARD` (ámbar), `SOFT` (marrón), `FIELD` (verde lima)
-- Oculto cuando `groundType` es `null`
-
-### 5.6 Punto de contacto
-
-- Dot verde brillante cuando `contact = true` (rueda en suelo)
-- Dot apagado cuando la rueda está en el aire
-
-### 5.7 Carga vertical (kN)
-
-- Solo visible con MR activo (`mrLastTireLoad`)
-- Valor en kN con 1 decimal
-
-### 5.8 Fila inactiva
-
-- La fila completa se opaca al 32% cuando `motorized = false` (rueda libre, sin tracción)
-
----
-
-## 6. Zonas de Referencia para Conducción
+## 5. Zonas de Referencia para Conducción
 
 ### TRQ (Carga del motor)
 
@@ -222,7 +168,7 @@ mueve a más de 0.2 km/h.
 
 ---
 
-## 7. Dependencia de MoreRealistic
+## 6. Dependencia de MoreRealistic
 
 | Dato            | Sin MR                     | Con MR                                           |
 | --------------- | -------------------------- | ------------------------------------------------ |
@@ -237,13 +183,9 @@ mueve a más de 0.2 km/h.
 
 ---
 
-## 8. Archivos Modificados en Esta Implementación
+## 7. Archivos Modificados en Esta Implementación
 
 | Archivo                                                 | Cambios                                                                                           |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `SHTelemetry/SHTelemetry_Extensions.lua`                | Nueva función `captureWheelData` con 5 pasos; campos `rrFx`, `pressureFx` añadidos                |
 | `Dashboard/backend/src/services/telemetry.js`           | Mapeo de `rrFx`, `pressureFx`, `longSlip`, `latSlip`, `groundType`, `tireLoadKN` en `parseData()` |
-| `Dashboard/frontend/js/telemetry-client.js`             | Mapeo completo de todos los campos por rueda incluyendo los nuevos de MR                          |
-| `Dashboard/frontend/js/dashboard.js`                    | Renderizado de TRQ/SLP/LAT bars, badges de suelo, puntos de contacto, carga kN                    |
-| `Dashboard/frontend/css/components.css`                 | Estilos de `.wheel-torque-bar`, `.wheel-slip-fill`, `.wheel-ground-badge`, `.wt-bar-row`, etc.    |
-| `Dashboard/frontend/sections/cards/wheel-traction.html` | Estructura HTML del panel con 4 filas de rueda                                                    |

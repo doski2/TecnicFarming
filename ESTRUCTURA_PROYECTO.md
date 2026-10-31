@@ -1,141 +1,64 @@
-﻿# Estructura de Archivos y Carpetas - Dashboard FS25
+# Estructura del proyecto
 
-## Estructura Real del Proyecto
+## Árbol
 
 ```text
 TecnicFarming/
-|
-+-- Dashboard/                          <- APLICACION PRINCIPAL
-
-| +-- frontend/                                                        |                                                                                 |                                                                           |
-|                                                                      | +-- index.html                    # Entrada del dashboard (servida por Express) |                                                                           |
-|                                                                      | +-- css/                                                                        |                                                                           |
-|                                                                      |                                                                                 | +-- variables.css             # Variables CSS globales (colores, fuentes) |
-|                                                                      |                                                                                 | +-- layout.css                # Estructura y posicionamiento              |
-|                                                                      |                                                                                 | +-- components.css            # Tarjetas, gauges, widgets                 |
-|                                                                      | +-- js/                                                                         |                                                                           |
-|                                                                      |                                                                                 | +-- section-loader.js         # Carga dinamica de HTML + modulos JS       |
-|                                                                      |                                                                                 | +-- gauge.js                  # Tacometro SVG y zonas ECO/OPT             |
-|                                                                      |                                                                                 | +-- telemetry-client.js       # Socket.IO + normalizacion de datos        |
-|                                                                      |                                                                                 | +-- ui-updater.js             # Animaciones, notificaciones, refresco UI  |
-|                                                                      |                                                                                 | +-- dashboard.js              # Coordinador principal de UI               |
-|                                                                      |                                                                                 | +-- modules/                                                              |
-|                                                                      |                                                                                 | +-- dashboard-clock.js    # Reloj superior                                |
-|                                                                      |                                                                                 | +-- dashboard-terrain.js  # Pitch, roll, transformacion tractor           |
-|                                                                      |                                                                                 | +-- dyno-chart.js         # Grafico dinamometro (uPlot)                   |
-|                                                                      |                                                                                 | +-- ia-analysis.js        # Analisis IA en panel                          |
-|                                                                      | +-- sections/                     # Fragmentos HTML cargados dinamicamente      |                                                                           |
-|                                                                      |                                                                                 | +-- topnav.html                                                           |
-|                                                                      |                                                                                 | +-- col-left.html                                                         |
-|                                                                      |                                                                                 | +-- col-center.html                                                       |
-|                                                                      |                                                                                 | +-- col-right.html                                                        |
-|                                                                      |                                                                                 | +-- bottom-strip.html                                                     |
-|                                                                      |                                                                                 | +-- cards/                                                                |
-|                                                                      |                                                                                 | +-- engine-data.html                                                      |
-|                                                                      |                                                                                 | +-- fuel-management.html                                                  |
-|                                                                      |                                                                                 | +-- tractor-health.html                                                   |
-|                                                                      |                                                                                 | +-- tachometer.html                                                       |
-|                                                                      |                                                                                 | +-- dynamometer.html                                                      |
-|                                                                      |                                                                                 | +-- live-telemetry.html                                                   |
-|                                                                      |                                                                                 | +-- terrain-angle.html                                                    |
-|                                                                      |                                                                                 | +-- wheel-traction.html                                                   |
-|                                                                      | +-- assets/                       # Recursos graficos                           |                                                                           |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| +-- backend/                                                         |                                                                                 |                                                                           |
-| +-- server.js                     # Express + Socket.io + Named Pipe |                                                                                 |                                                                           |
-| +-- package.json                                                     |                                                                                 |                                                                           |
-| +-- Tests/                                                           |                                                                                 |                                                                           |
-|                                                                      | +-- telemetry.test.js         # 17 tests TelemetryService (suite unificada)     |                                                                           |
-| +-- src/                                                             |                                                                                 |                                                                           |
-|                                                                      | +-- services/                                                                   |                                                                           |
-|                                                                      | +-- telemetry.js          # Lectura Named Pipe, parseo y logging                |                                                                           |
-| +-- logs/                                                            |                                                                                 |                                                                           |
-
-|
-+-- SHTelemetry/                          # Mod telemetria SimHub (SHTelemetry.lua)
-+-- Scripts/                              # Analisis y tests de telemetria
-
-| +-- analyze_session.py                # Procesa JSONL -> campo_profiles.json |
-| +-- test_analyze_session.py           # 20 tests del analizador              |
-
-+-- Tests/                                # Tests frontend y simulador
-
-| +-- frontend_logic.test.js            # Tests de gauge.js (3 tests)    |
-| +-- mock_telemetry_provider.js        # Simulador Named Pipe sin juego |
-
++-- SHTelemetry/                 Mod de FS25 (Lua): captura datos del juego y los escribe en la Named Pipe
+|   +-- SHTelemetry.lua          motor, combustible, velocidad, carga, límite de velocidad...
+|   +-- SHTelemetry_Extensions.lua  implementos, ruedas, posición/campo, ancho, precio, carga transportada
+|   +-- modDesc.xml
++-- Scripts/                     GUI y análisis en Python (solo biblioteca estándar)
+|   +-- efficiency_gui.py        GUI de eficiencia (tkinter)
+|   +-- efficiency_core.py       cálculos: puntuación, velocidad/pedal recomendados, protección, historial
+|   +-- telemetry_source.py      servidor de la Named Pipe + normalización + grabador de sesiones (sin backend)
+|   +-- test_*.py                tests (unittest)
++-- Dashboard/backend/           Backend Node.js (opcional)
+|   +-- server.js                Express: /api/health, /api/config, /api/telemetry/status y /api/telemetry/current
+|   +-- src/services/telemetry.js  lectura de la pipe, parseo y grabación
+|   +-- Tests/telemetry.test.js
++-- Tests/mock_telemetry_provider.js   simulador de la pipe (sin juego)
 +-- Data/
-
-| +-- sessions/                         # Grabaciones JSONL por campo           |
-| +-- campo_profiles.json               # Perfiles acumulados por campo/trabajo |
-
-+-- Docs/                                 # Documentacion
-
-| +-- Setup/                                                    |
-| +-- INSTALACION.md                                            |
-| +-- GUIA_BACKEND.md                                           |
-| +-- WEBSOCKET_INFO.md                                         |
-| +-- TESTING.md                    # Guia de la suite de tests |
-| +-- Development/                                              |
-| +-- GUIA_DATOS_TELEMETRIA.md                                  |
-
-|
-+-- run_tests.bat                         # Ejecuta las 3 suites (43 tests)
-+-- start.bat                             # Arranque rapido (backend + navegador)
-+-- README.md
-+-- ESTRUCTURA_PROYECTO.md                <- Este archivo
-+-- HERRAMIENTAS_RECOMENDADAS.md
+|   +-- sessions/                grabaciones .jsonl (campo_N/ y sin_campo/, que incluye el transporte)
+|   +-- efficiency_config.json   ajustes manuales de la GUI (ancho, límite, precio)
++-- Docs/                        documentación (Setup/, Development/)
++-- MoreRealistic_FS25-main/     código fuente de MoreRealistic, solo de consulta
++-- start_eficiencia.bat         abre la GUI (modo local: no necesita backend)
++-- start.bat                    backend + GUI conectada al backend
++-- start_with_mock.bat          backend + simulador + GUI (pruebas sin juego)
++-- stop_dashboard.bat           cierra el backend
++-- install.bat                  instala las dependencias del backend
++-- run_tests.bat                ejecuta todas las suites
 ```
 
----
-
-## Descripcion por Capa
-
-### Frontend (`Dashboard/frontend/`)
-
-Interfaz completamente estatica servida por Express.
-
-**Flujo de carga:**
-
-1. El navegador carga `index.html`
-2. `index.html` carga Socket.IO (CDN) y `section-loader.js`
-3. `section-loader.js` inyecta los fragmentos HTML de `sections/` en el DOM
-4. `section-loader.js` carga los modulos JS en orden: `gauge.js` -> `uplot.min.js` ->
-
-   `telemetry-client.js` -> `dashboard-clock.js` -> `dashboard-terrain.js` -> `dyno-chart.js` ->
-   `ia-analysis.js` -> `ui-updater.js` -> `dashboard.js`
-
-5. `dashboard.js` llama a `window.initDashboard()`
-
-### Backend (`Dashboard/backend/`)
-
-Node.js + Express + Socket.io.
-
-**Flujo de datos:**
+## Flujo de datos
 
 ```text
-FS25 -> Named Pipe \\.\pipe\SHTelemetry -> telemetry.js -> Socket.io /telemetry -> frontend
+Modo local (por defecto)
+  FS25 + SHTelemetry --> Named Pipe \\.\pipe\SHTelemetry --> efficiency_gui.py (telemetry_source.py) --> pantalla
+                                                                         \--> Data/sessions/*.jsonl
+
+Modo backend (--source http)
+  FS25 + SHTelemetry --> Named Pipe --> Node (telemetry.js) --> GET /api/telemetry/current --> efficiency_gui.py
+                                                        \--> Data/sessions/*.jsonl
 ```
 
-- Escucha en `http://127.0.0.1:8080`
-- Emite evento `telemetry` a 60 FPS (cada 16.66ms)
-- Sirve el frontend como raiz estatica (`Dashboard/frontend/`)
+Solo un programa puede tener la pipe (la GUI en modo local o el backend). Con `--source auto` la GUI prueba primero la pipe y, si está
+ocupada, lee del backend.
 
-### Mods FS25
+## Qué se graba
 
-| Carpeta              | Descripcion                                                  |
-| -------------------- | ------------------------------------------------------------ |
-| `SHTelemetry/`       | Mod que extrae datos del juego via Named Pipe                |
-| `MoreRealistic_FS25` | Mod de fisica realista (torque, consumo, bandas de potencia) |
+Una muestra por segundo, con el mismo formato en la GUI y en el backend
+(`Data/sessions/<campo_N|sin_campo>/AAAA-MM-DD_vehiculo_TIPO.jsonl`):
 
-### Tests y analisis
+- **Trabajo en campo:** apero bajado, en movimiento y con un tipo de implemento reconocido. Va a la carpeta del campo (el detectado por el
+  mod o el elegido a mano).
+- **Transporte:** sin trabajar y a 3 km/h o más (también con el apero subido); `workType: TRANSPORT`, siempre en `sin_campo`, con la carga
+  que llevan el vehículo y sus remolques para distinguir vacío y cargado.
 
-| Carpeta / archivo                  | Descripcion                                 |
-| ---------------------------------- | ------------------------------------------- |
-| `run_tests.bat`                    | Ejecuta 43 tests en 3 suites                |
-| `Tests/frontend_logic.test.js`     | Tests de logica de gauges                   |
-| `Tests/mock_telemetry_provider.js` | Simulador de telemetria sin FS25            |
-| `Scripts/analyze_session.py`       | Analiza sesiones JSONL y actualiza perfiles |
-| `Scripts/efficiency_gui.py`        | GUI eficiencia v2 (start_eficiencia.bat)    |
-| `Scripts/efficiency_core.py`       | Calculos de eficiencia y proteccion         |
-| `Scripts/telemetry_source.py`      | Pipe local sin backend y grabador JSONL     |
-| `Data/sessions/`                   | Archivos `.jsonl` grabados en partida       |
+Campos: [GUIA_DATOS_TELEMETRIA.md](./Docs/GUIA_DATOS_TELEMETRIA.md).
+
+## Documentación
+
+Índice: [Docs/README.md](./Docs/README.md). Pendientes y mejoras:
+[Docs/Development/ANALISIS_Y_MEJORAS.md](./Docs/Development/ANALISIS_Y_MEJORAS.md).

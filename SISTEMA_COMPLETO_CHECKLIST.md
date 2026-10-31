@@ -1,136 +1,51 @@
+# 🎯 Checklist — validación del sistema
 
-# 🎯 Checklist - Sistema Completo Listo
-
-Usa este checklist para verificar que todo está correctamente configurado.
+Marca cada punto para comprobar que todo está bien configurado.
 
 ## ✅ Instalación
 
-- [ ] Node.js instalado (`node --version` funcionando)
-- [ ] Archivo `.env` creado en `Dashboard/backend/`
-- [ ] `npm install` completó sin errores
-- [ ] Dependencias instaladas (express, socket.io, dotenv)
+- [ ] Python 3.10+ con tkinter (`python -c "import tkinter"` sin errores)
+- [ ] (Opcional, backend) Node.js 21+ y `install.bat` completado sin errores
 
-## ✅ Archivos Principales
+## ✅ Mods de FS25
 
-- [ ] `Dashboard/backend/server.js` — Servidor Node.js
-- [ ] `Dashboard/backend/src/services/telemetry.js` — Servicio telemetría
-- [ ] `Dashboard/frontend/index.html` — Entrada del dashboard
-- [ ] `Dashboard/frontend/js/section-loader.js` — Cargador dinámico
-- [ ] `Dashboard/frontend/js/gauge.js` — Tacómetro
-- [ ] `Dashboard/frontend/js/telemetry-client.js` — Cliente WebSocket
-- [ ] `Dashboard/frontend/js/ui-updater.js` — Actualizador UI
-- [ ] `Dashboard/frontend/js/dashboard.js` — Coordinador principal
+- [ ] SHTelemetry activado (versión actual: envía `fieldId`, `workWidth`, `speedLimit`, `fuelPricePerLiter`, `cargo*`)
+- [ ] MoreRealistic_FS25 activado
+- [ ] Partida cargada y dentro de un vehículo
 
-## ✅ Estructura de Carpetas
+## ✅ GUI de eficiencia
 
-- [ ] `Dashboard/frontend/sections/` — Fragmentos HTML
-- [ ] `Dashboard/frontend/css/` — variables.css, layout.css, components.css
-- [ ] `Dashboard/frontend/js/modules/` — JavaScript módulos
-- [ ] `Dashboard/backend/src/services/` — Services
-- [ ] `Docs/` — Documentación completa
+- [ ] `start_eficiencia.bat` abre la ventana sin errores
+- [ ] Arriba: «● FS25 en vivo · local» (o «· backend» si usas `start.bat`)
+- [ ] Vehículo, herramienta y tipo de trabajo aparecen en la barra superior
+- [ ] Las casillas muestran `auto`: campo, ancho, velocidad máxima y gasoil
+- [ ] Al trabajar con el apero bajado, el pie dice «● Grabando en campo N…» y crece el contador de muestras
+- [ ] Al circular a 3 km/h o más sin trabajar, el pie dice «● Grabando transporte vacío/cargado…»
+- [ ] Al cargar un remolque, la barra superior pasa a «Transporte · cargado N %»
+- [ ] Aparecen archivos nuevos en `Data/sessions/` (`campo_N/` o `sin_campo/`, este último con `*_TRANSPORT.jsonl`)
 
-## ✅ Mods FS25
+## ✅ Backend (solo si lo usas)
 
-- [ ] SHTelemetry activado en FS25
-- [ ] MoreRealistic_FS25 activado en FS25
-- [ ] Juego en estado jugable
+- [ ] `start.bat` arranca el backend y no hay errores en su consola
+- [ ] `http://127.0.0.1:8080/api/health` responde `OK`
+- [ ] `http://127.0.0.1:8080/api/telemetry/current` devuelve datos del vehículo
+- [ ] Logs en `Dashboard/backend/logs/` sin errores
+- [ ] Recuerda: solo un programa puede tener la pipe (GUI local **o** backend)
 
-## ✅ Servidor Backend
-
-### Iniciar
-
-```bash
-```
-
-Deberías ver:
-
-🚀 Dashboard FS25 Backend iniciado
-✓ HTTP/WebSocket escuchando: <http://127.0.0.1:8080>
-✓ Update frequency: 16.66ms (60 FPS)
-
-- [ ] Servidor iniciado sin errores
-- [ ] Puerto 8080 disponible
-- [ ] No hay mensajes de error
-
-## ✅ Dashboard Frontend
-
-### Abrir
-
-<http://localhost:8080>
-
-- [ ] Dashboard carga sin errores
-- [ ] DevTools Console limpia (sin errores rojos)
-- [ ] Mensaje "✓ Conectado al servidor" visible
-
-## ✅ Datos en Tiempo Real
-
-### En Chrome DevTools Console
-
-```javascript
-```
-
-- [ ] `telemetryClient.isConnected` es **true**
-- [ ] Datos se actualizan cada ~16.66ms (visible en Network → WS → Frames)
-
-## ✅ Monitoreo
-
-### Ver en Console cada 2 segundos
-
-📊 Datos actuales: RPM=2150, Consumo=34.8L/h, Vel=28km/h
-
-- [ ] Mensajes de log aparecen regularmente
-- [ ] Valores de RPM, velocidad están en rangos realistas
-
-## ✅ Modos Operación
-
-### Con Named Pipe (Requerido)
-
-- [ ] Mod SHTelemetry está correctamente configurado
-- [ ] Log muestra: "🔌 Conectando a Named Pipe"
-- [ ] Dashboard recibe datos del juego en vivo
-- [ ] Badge de estado muestra "EN VIVO" (no "Esperando FS25")
-
-## ✅ Documentación
-
-Todos los documentos accesibles:
-
-- [ ] `README.md` — Visión general
-- [ ] `Docs/Setup/INSTALACION.md` — Pasos instalación
-- [ ] `Docs/Setup/GUIA_BACKEND.md` — Uso backend
-- [ ] `Docs/Setup/WEBSOCKET_INFO.md` — API WebSocket
-- [ ] `Docs/Setup/TESTING.md` — Suite de tests
-- [ ] `HERRAMIENTAS_RECOMENDADAS.md` — Stack tech
-- [ ] `ESTRUCTURA_PROYECTO.md` — Organización carpetas
-
-## ✅ Tests Automatizados
+## ✅ Tests
 
 ```bat
 run_tests.bat
 ```
 
-- [ ] Suite 1/3 — Backend (`npm test`) — 17 tests OK
-- [ ] Suite 2/3 — Frontend (`Tests/frontend_logic.test.js`) — 6 tests OK
-- [ ] Suite 3/3 — Análisis Python (`Scripts/test_analyze_session.py`) — 20 tests OK
+- [ ] Backend (`npm test`) — 37 tests
+- [ ] Eficiencia — 117 tests
+- [ ] Fuente local (pipe) — 26 tests
 
-## 🎯 Validación Final
+Detalle: [Docs/Setup/TESTING.md](./Docs/Setup/TESTING.md).
 
-Si todo está ✓, tu sistema está **LISTO PARA PRODUCCIÓN**
+## 🐛 Si hay problemas
 
-### Test rápido
-
-1. Ejecuta `run_tests.bat` — deben pasar los 43 tests
-2. Ejecuta `npm start` en `Dashboard/backend`
-3. Abre <http://localhost:8080>
-4. Abre F12 → Console
-5. Debe ver `✓ Conectado al servidor`
-6. Debe ver datos de telemetría en vivo (con FS25 o `mock_telemetry_provider.js`)
-
-## 🐛 Si Hay Problemas
-
-- [ ] Verifica logs en `Dashboard/backend/logs/`
-- [ ] Abre DevTools y comprueba errores
-- [ ] Intenta reiniciar Node.js (`npm start`)
-
----
-
-**Sistema validado en:** 13 de junio de 2026
+- [ ] Revisa el pie de la GUI: indica por qué no hay datos o por qué no graba
+- [ ] Revisa `Dashboard/backend/logs/` si usas el backend
+- [ ] Comprueba que SHTelemetry y MoreRealistic están activos y que has entrado en partida

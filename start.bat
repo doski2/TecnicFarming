@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul 2>&1
-REM Script Inicio - Dashboard FS25
+REM Script Inicio - backend FS25 + GUI de eficiencia
 
 echo.
 echo ============================================================
-echo   Iniciando Dashboard FS25
+echo   Iniciando backend FS25 y GUI de eficiencia
 echo ============================================================
 echo.
 
@@ -44,11 +44,11 @@ start "FS25 Dashboard Backend" cmd /k npm start
 echo Esperando que el servidor arranque...
 timeout /t 3 /nobreak >nul
 
-echo Abriendo dashboard en el navegador...
-start "" http://localhost:8080
+echo Abriendo la GUI de eficiencia (lee del backend)...
+start "FS25 Eficiencia" "%~dp0start_eficiencia.bat" --source http
 
 echo.
-echo [OK] Dashboard: http://localhost:8080
+echo [OK] Backend: http://127.0.0.1:8080  (la interfaz es la GUI de escritorio)
 echo [OK] Manten la ventana del backend abierta
 echo [OK] FS25 real: activa SHTelemetry en el juego
 echo [OK] Pruebas sin juego: start_with_mock.bat

@@ -1,3 +1,6 @@
 pendiente:
 1.revisa luas mod para optimizar y elimiar carga si no se usa
-2.
+  (detalle en Docs/Development/ANALISIS_Y_MEJORAS.md: seccion 1 "Lua" V3 V6 V7 L1-L3, y seccion 3 codigo muerto)
+2.verificar en FS25 real los campos nuevos del mod (speedLimit, fieldId, workWidth, fuelPricePerLiter, cargo*),
+  la grabacion de transporte vacio/cargado y la GUI en modo local (start_eficiencia.bat)
+3.----

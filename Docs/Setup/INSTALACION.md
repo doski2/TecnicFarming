@@ -1,134 +1,56 @@
-# 📦 Instalación del Dashboard FS25
+# 📦 Instalación
 
-## Requisitos Previos
+## Requisitos
 
-### Sistema
+- Windows 10/11
+- Python 3.10+ con tkinter (el instalador oficial lo incluye). Comprobación: `python -c "import tkinter"` no debe dar error.
+- Farming Simulator 2025 con los mods **SHTelemetry** (esta carpeta, `SHTelemetry/`) y **MoreRealistic_FS25** (recomendado: varios
+  cálculos de la GUI usan sus datos).
+- Node.js 21+ **solo** si quieres el backend opcional.
 
-- Windows 10 / Windows 11
-- Node.js 16+ ([Descargar aquí](https://nodejs.org/))
-- Farming Simulator 2025
+No hay paquetes que instalar para la GUI.
 
-### Mods Requeridos
+## Primer arranque (GUI, sin backend)
 
-- **SHTelemetry** (mod incluido en este repo — extracción de datos via Named Pipe)
-- **MoreRealistic_FS25** (recomendado para torque, consumo y bandas de potencia precisas)
+1. Comprime el contenido de `SHTelemetry/` como `SHTelemetry.zip` y colócalo en la carpeta de mods de FS25
+   (`Documentos\My Games\FarmingSimulator2025\mods`); actívalo en la partida junto con MoreRealistic.
+2. Ejecuta `start_eficiencia.bat` en la raíz del proyecto.
+3. Entra en la partida. El mod se conecta a la pipe `\\.\pipe\SHTelemetry` que ha creado la GUI (reintenta cada ~10 s).
 
-## 🚀 Instalación Paso a Paso
+### Cómo saber que funciona
 
-### 1. Instalar Node.js
+- Arriba a la izquierda: **«● FS25 en vivo · local»**.
+- Abajo: **«● Grabando en campo N…»** al trabajar con el apero bajado, o **«● Grabando transporte…»** al circular a 3 km/h o más.
+- Las casillas de arriba a la derecha muestran valores `auto` (campo, ancho, velocidad máxima, gasoil).
 
-1. Descarga Node.js LTS desde <https://nodejs.org/>
-2. Ejecuta el instalador
-3. Verifica la instalación:
+Si el mod del juego es anterior a los campos nuevos (`fieldId`, `workWidth`, `speedLimit`, `fuelPricePerLiter`, `cargo*`), esas casillas
+aparecen como «sin detectar»: vuelve a copiar `SHTelemetry/` y reinicia el juego.
 
-```bash
-node --version
-npm --version
-```
+## Backend Node (opcional)
 
-### 2. Clonar/Descargar el Proyecto
+El backend hace lo mismo que la GUI en modo local (leer la pipe y grabar) y sirve el último payload por HTTP. **Solo un programa puede tener la
+pipe.**
 
-```bash
-cd c:\Users\doski\TecnicFarming
-git clone <repo-url>  # O descarga el ZIP
-cd Dashboard
-```
+1. `install.bat` (instala las dependencias en `Dashboard/backend` y crea el `.env`).
+2. `start.bat` arranca el backend y abre la GUI conectada a él (`--source http`).
 
-### 3. Instalar Dependencias Backend
+Variables del `.env` que lee el código (`Dashboard/backend/.env.example`): `SOCKET_IO_PORT` (8080), `HOST` (127.0.0.1),
+`NAMED_PIPE_NAME` (SHTelemetry), `UPDATE_FREQUENCY_MS` (recomendado `33`).
 
-```bash
-cd Dashboard/backend
-npm install
-```
+## Solución de problemas
 
-Esto instalará:
+| Síntoma | Causa probable | Qué hacer |
+| --- | --- | --- |
+| «Esperando a FS25» | El mod no está activo o aún no ha reintentado | Comprueba que SHTelemetry está activo y espera ~10 s tras entrar en partida |
+| «La pipe ya está en uso» | El backend (u otra copia de la GUI) tiene la pipe | Cierra uno de los dos, o abre la GUI con `--source http` |
+| «Sin datos · backend» | El backend no responde | Abre `http://127.0.0.1:8080/api/health` y revisa `Dashboard/backend/logs/` |
+| `python` no se reconoce | Python no está en el PATH | Reinstala marcando «Add to PATH» o usa `py Scripts\efficiency_gui.py` |
+| Sin datos del juego, solo pruebas | — | `start_with_mock.bat` (simulador) |
 
-- `express` — Servidor HTTP
-- `socket.io` — WebSocket en tiempo real
-- `dotenv` — Variables de entorno
-
-### 4. Configurar Variables de Entorno
-
-```bash
-# En Dashboard/backend/
-cp .env.example .env
-```
-
-Edita `.env` con tus valores:
-
-```env
-NODE_ENV=development
-SOCKET_IO_PORT=8080
-NAMED_PIPE_NAME=SHTelemetry
-```
-
-### 5. Confirmar SHTelemetry en el Juego
-
-1. Copia la carpeta `SHTelemetry/` a la carpeta de mods de FS25
-2. Abre Farming Simulator 2025
-3. Ve a Configuración → Mods
-4. Activa:
-   - ✅ SHTelemetry
-   - ✅ MoreRealistic_FS25 (opcional pero recomendado)
-
-### 6. Iniciar el Servidor Backend
-
-```bash
-# En Dashboard/backend/
-npm start
-```
-
-Deberías ver:
-
-✓ HTTP/WebSocket escuchando: <http://127.0.0.1:8080>
-✓ Socket.io namespace: /telemetry
-✓ Update frequency: 16.66ms (60 FPS)
-
-### 7. Abrir el Dashboard
-
-En tu navegador, abre:
-
-<http://localhost:8080>
-
-O ejecuta `start.bat` desde la raíz del proyecto (inicia el backend y abre el navegador
-automáticamente).
-
-## ✅ Verificar Instalación
-
-### Checklist
-
-- [ ] Node.js instalado (`node --version` muestra versión)
-- [ ] `npm install` completó sin errores
-- [ ] Archivo `.env` creado
-- [ ] Mod SHTelemetry activo en FS25
-- [ ] Servidor Backend en ejecución (`npm start`)
-- [ ] Dashboard abierto en navegador
-- [ ] Datos en vivo aparecen en el dashboard
-- [ ] `run_tests.bat` pasa los 43 tests (opcional pero recomendado)
-
-### Solucionar Problemas
-
-**Error: "npm: command not found"**
-→ Instala Node.js desde <https://nodejs.org/>
-
-**Error: "Named Pipe no disponible"**
-→ Confirma que SHTelemetry está activo, o usa el simulador: `node Tests\mock_telemetry_provider.js`
-
-**Dashboard no actualiza datos**
-→ Verifica logs en `Dashboard/backend/logs/` y revisa DevTools (F12)
-
-## 🧪 Validar instalación con tests
+## Validar la instalación
 
 ```bat
 run_tests.bat
 ```
 
-Deben pasar las 3 suites (43 tests). Ver **[TESTING.md](./TESTING.md)** para detalle.
-
-## 📝 Próximo Paso
-
-Una vez instalado, consulta:
-
-- **[GUIA_BACKEND.md](./GUIA_BACKEND.md)** — Configuración y monitoreo del backend
-- **[WEBSOCKET_INFO.md](./WEBSOCKET_INFO.md)** — Contrato de datos WebSocket
-- **[TESTING.md](./TESTING.md)** — Tests y simulador sin juego
+Ver **[TESTING.md](./TESTING.md)**.

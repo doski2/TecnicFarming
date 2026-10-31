@@ -4,7 +4,7 @@ efficiency_gui.py — Dashboard v2: eficiencia de trabajo en una sola pantalla (
 Responde, para cada vehículo + herramienta + campo: ¿a qué velocidad trabajar para gastar lo
 mínimo de combustible sin sobrecargar el motor ni pasarse de lo que aguanta el apero?
 
-Uso:   python Scripts/efficiency_gui.py [--source auto|pipe|http] [--url http://localhost:8080]
+Uso:   python Scripts/efficiency_gui.py [--source auto|pipe|http] [--url http://127.0.0.1:8080]
 Datos: tiempo real e historial desde Data/sessions/*/*.jsonl. Solo biblioteca estándar.
   · Modo local (pipe): la GUI recibe la telemetría del mod por la Named Pipe y graba las sesiones.
     No hace falta el backend Node (ver telemetry_source.py).
@@ -42,7 +42,7 @@ WORK_LABELS = {
     'BALER': 'Empacado', 'TRANSPORT': 'Transporte', 'FIELDWORK': 'Trabajo de campo', 'UNKNOWN': '—',
 }
 
-# Mismos colores que el dashboard web (css/variables.css)
+# Paleta oscura propia de la GUI
 BG, CARD, CARD2, BORDER = '#0d0f11', '#12161c', '#181e26', '#262e38'
 TXT, SEC, MUTED = '#e8edf5', '#7a8899', '#3d4d5c'
 LIME, AMBER, TEAL, RED = '#a8ff3e', '#ffaa00', '#00e5cc', '#ff4466'
@@ -203,12 +203,26 @@ class Panel(tk.Frame):
 class Tile(tk.Frame):
     def __init__(self, parent, label):
         super().__init__(parent, bg=CARD2, highlightthickness=1, highlightbackground=BORDER)
-        tk.Label(self, text=label, bg=CARD2, fg=SEC, font=F_SMALL, anchor='w').pack(fill='x', padx=8, pady=(4, 0))
+        self.title = tk.Label(self, text=label, bg=CARD2, fg=SEC, font=F_SMALL, anchor='w')
+        self.title.pack(fill='x', padx=8, pady=(4, 0))
         self.value = tk.Label(self, text='—', bg=CARD2, fg=TXT, font=F_MED, anchor='w')
         self.value.pack(fill='x', padx=8, pady=(0, 4))
 
     def set(self, text, color=TXT):
         self.value.config(text=text, fg=color)
+
+
+# Qué significa cada casilla del panel de combustible en trabajo y en transporte
+FUEL_TITLES = {
+    'work': {'haph': 'Superficie (ha/h)', 'lpha': 'Combustible (L/ha)', 'cost': 'Coste (€/ha)', 'auto': 'Autonomía depósito',
+             's_time': 'Tiempo trabajando', 's_ha': 'Hectáreas sesión', 's_lpha': 'L/ha sesión', 's_cost': 'Coste sesión',
+             'session': 'SESIÓN (se acumula solo con la herramienta trabajando)'},
+    'transport': {'haph': 'Carga transportada', 'lpha': 'Combustible (L/100 km)', 'cost': 'Coste (€/100 km)',
+                  'auto': 'Autonomía (km)', 's_time': 'Tiempo en ruta', 's_ha': 'Distancia sesión (km)',
+                  's_lpha': 'L/100 km sesión', 's_cost': 'Coste sesión',
+                  'session': 'SESIÓN DE TRANSPORTE (solo cuando circulas sin trabajar)'},
+}
+CARGO_LABELS = {'empty': 'vacío', 'loaded': 'cargado'}
 
 
 def make_canvas(parent):
@@ -227,7 +241,9 @@ class App(tk.Tk):
         self.minsize(1280, 720)
 
         self.cfg = ec.load_config(CONFIG_PATH)
-        self.acc = ec.SessionAccumulator()
+        self.acc = ec.SessionAccumulator()         # trabajo en campo
+        self.acc_t = ec.SessionAccumulator()       # transporte (se cuenta aparte: L/100 km, no L/ha)
+        self._fuel_mode = None
         self.last_ts = None
         self.state = None            # último resultado de analyze_live
         self.payload = {}
@@ -393,8 +409,8 @@ class App(tk.Tk):
             t.grid(row=r + i // 2, column=i % 2, sticky='nsew', padx=2, pady=2)
             self.tiles[key] = t
         r += (len(live) + 1) // 2
-        tk.Label(body, text='SESIÓN (se acumula solo con la herramienta trabajando)', bg=CARD, fg=MUTED,
-                 font=F_SMALL).grid(row=r, column=0, columnspan=2, sticky='w', padx=2, pady=(4, 0))
+        self.lbl_session = tk.Label(body, text=FUEL_TITLES['work']['session'], bg=CARD, fg=MUTED, font=F_SMALL)
+        self.lbl_session.grid(row=r, column=0, columnspan=2, sticky='w', padx=2, pady=(4, 0))
         r += 1
         for i, (key, label) in enumerate(sess):
             t = Tile(body, label)
@@ -407,7 +423,7 @@ class App(tk.Tk):
     def _build_table(self, body):
         cols = ('veh', 'impl', 'campo', 'ses', 'vel', 'load', 'lh', 'lha', 'best')
         heads = ('Vehículo', 'Herramienta', 'Campo', 'Ses.', 'km/h', 'Carga', 'L/h', 'L/ha', 'Mejor')
-        widths = (150, 80, 54, 32, 42, 46, 38, 40, 44)
+        widths = (120, 140, 46, 30, 40, 44, 36, 58, 42)
         self.tree = ttk.Treeview(body, columns=cols, show='headings', selectmode='browse')
         for c, h, w in zip(cols, heads, widths):
             self.tree.heading(c, text=h)
@@ -464,6 +480,7 @@ class App(tk.Tk):
         self.var_width.set(self._fmt_num(c.get('width')))
         self.var_max.set(self._fmt_num(c.get('max_speed')))
         self.acc.reset()
+        self.acc_t.reset()
 
     def _campo(self):
         """Campo efectivo: el elegido a mano o, en 'Auto', el que detecta el mod por la posición."""
@@ -486,6 +503,7 @@ class App(tk.Tk):
 
     def _reset_session(self):
         self.acc.reset()
+        self.acc_t.reset()
 
     def _on_pick(self, _event):
         sel = self.tree.selection()
@@ -541,14 +559,28 @@ class App(tk.Tk):
         self._remember_auto_width(d)
         self._update_auto_labels(d, c, width_src, price_src, price)
 
-        self.hist, self.hist_scope = ec.select_history(self.feed.history, veh, impl, work, self._campo())
-        st = ec.analyze_live(d, width, max_speed, price, self.hist)
+        hist_alt = None
+        if d and ec.work_mode(d) == 'transport':
+            # Transporte: historial del mismo estado de carga (vacío/cargado) y, para comparar, el del otro estado
+            cargo = ec.cargo_state(d.get('cargoPct'), d.get('cargoMassT'))
+            other = 'loaded' if cargo == 'empty' else 'empty'
+            self.hist, self.hist_scope = ec.select_history(self.feed.history, veh, impl, 'TRANSPORT', None,
+                                                           cargo=cargo, any_implement=True)
+            hist_alt, _ = ec.select_history(self.feed.history, veh, impl, 'TRANSPORT', None, cargo=other, any_implement=True)
+        else:
+            self.hist, self.hist_scope = ec.select_history(self.feed.history, veh, impl, work, self._campo())
+        st = ec.analyze_live(d, width, max_speed, price, self.hist, hist_alt)
         self.state = st
         self.acc.update(d, dt, width, st['score'])
+        self.acc_t.update(d, dt, 0.0, st['score'], transport=True)
 
         self.lbl_vehicle.config(text=veh or '—')
         self.lbl_impl.config(text=(impl or 'Sin implemento') if d else '—')
-        self.lbl_work.config(text=WORK_LABELS.get(work, work or '—'))
+        if st['transport']:
+            self.lbl_work.config(text='Transporte · ' + CARGO_LABELS[st['cargo']] +
+                                 (' %.0f %%' % st['cargo_pct'] if st['cargo'] == 'loaded' else ''))
+        else:
+            self.lbl_work.config(text=WORK_LABELS.get(work, work or '—'))
 
         self._draw_score(st)
         self._draw_speed(st)
@@ -602,18 +634,25 @@ class App(tk.Tk):
     def _draw_footer(self):
         h = len(self.feed.history)
         when = time.strftime('%H:%M:%S', time.localtime(self.feed.history_stamp)) if self.feed.history_stamp else '—'
-        scope = {'campo': 'este campo', 'todos': 'todos los campos'}.get(self.hist_scope)
+        st = self.state or {}
+        if st.get('transport'):
+            scope = 'transporte %s%s' % (CARGO_LABELS.get(st.get('cargo'), ''), ' (otro remolque)' if self.hist_scope == 'vehiculo' else '')
+        else:
+            scope = {'campo': 'este campo', 'todos': 'todos los campos'}.get(self.hist_scope)
         ref = ('Velocidad de referencia: historial de %s (%d muestras)' % (scope, self.hist['samples'])) if self.hist \
-            else 'Velocidad de referencia: valores por herramienta (aún sin historial suficiente)'
+            else 'Velocidad de referencia: valores de referencia (aún sin historial suficiente)'
         rec = self.feed.recorder
         if rec is None:
             grab = 'Grabación: la hace el backend'
         elif rec.error:
             grab = 'Grabación: ' + rec.error
         elif self.payload.get('isRecording'):
-            grab = '● Grabando en %s (%d muestras)' % ('sin campo' if rec.campo < 1 else 'campo %d' % rec.campo, rec.samples)
+            if st.get('transport'):
+                grab = '● Grabando transporte %s (%d muestras)' % (CARGO_LABELS.get(st.get('cargo'), ''), rec.samples)
+            else:
+                grab = '● Grabando en %s (%d muestras)' % ('sin campo' if rec.campo < 1 else 'campo %d' % rec.campo, rec.samples)
         else:
-            grab = 'Grabación en espera (herramienta bajada y en movimiento)'
+            grab = 'Grabación en espera (trabajando con el apero bajado, o circulando a más de %g km/h)' % ec.TRANSPORT_MIN_SPEED
         parts = [grab]
         if self.payload == {} and self.feed.error:       # sin datos: el detalle va aquí y no en la barra superior
             parts.insert(0, self.feed.error)
@@ -643,7 +682,8 @@ class App(tk.Tk):
         cv.create_text(cx, cy - 6, text='—' if score is None else str(score), fill=score_color(score), font=('Segoe UI Semibold', int(max(18, r * 0.55))))
         cv.create_text(cx, cy + r * 0.45, text=st['grade'].upper(), fill=SEC, font=F_SMALL)
 
-        names = [('load', 'Carga motor'), ('speed', 'Velocidad'), ('slip', 'Patinaje'), ('rpm', 'Régimen RPM'), ('fuel', 'Combustible/ha')]
+        names = [('load', 'Carga motor'), ('speed', 'Velocidad'), ('slip', 'Patinaje'), ('rpm', 'Régimen RPM'),
+                 ('fuel', 'Comb./100 km' if st['transport'] else 'Combustible/ha')]
         y0 = ring_h + 14
         row_h = max(22, (h - y0 - 6) / len(names))
         lab_w, val_w = 96, 36
@@ -665,7 +705,7 @@ class App(tk.Tk):
         if w < 100 or h < 100:
             return
         prof, rec = st['profile'], st['rec']
-        working = st['working']
+        working = st['moving']        # trabajo o transporte
         pad = 16
         col_w = (w - 2 * pad) / 3.0
         c1, c2, c3 = pad, pad + col_w, pad + 2 * col_w
@@ -784,10 +824,32 @@ class App(tk.Tk):
         t.config(state='disabled')
 
     # ── panel: combustible y sesión ───────────────────────────────────────
+    def _set_fuel_mode(self, mode):
+        """Cambia el significado de las casillas (trabajo → L/ha, transporte → L/100 km)."""
+        if mode == self._fuel_mode:
+            return
+        self._fuel_mode = mode
+        titles = FUEL_TITLES[mode]
+        for key, text in titles.items():
+            if key == 'session':
+                self.lbl_session.config(text=text)
+            else:
+                self.tiles[key].title.config(text=text)
+
     def _fill_fuel(self, st, width, price):
         T = self.tiles
-        working = st['working']
+        if st['mode'] != 'idle' or self._fuel_mode is None:
+            self._set_fuel_mode('transport' if st['transport'] else 'work')
+        transport = self._fuel_mode == 'transport'
         T['lph'].set(fmt(st['lph']), AMBER if st['lph'] > 0 else TXT)
+        fp = st['fuel_pct']
+        T['tank'].set('—' if fp is None else '%.0f %%  (%.0f L)' % (fp, st['fuel_liters']),
+                      RED if isinstance(fp, (int, float)) and fp < ec.FUEL_CRIT else AMBER if isinstance(fp, (int, float)) and fp < ec.FUEL_WARN else TXT)
+
+        if transport:
+            self._fill_fuel_transport(st, price)
+            return
+        working = st['working']
         if width > 0:
             T['haph'].set(fmt(st['ha_per_h'], 2) if working else '—')
             lpha, best = st['l_per_ha'], st['best_l_per_ha']
@@ -803,9 +865,6 @@ class App(tk.Tk):
             for k in ('haph', 'lpha', 'cost'):
                 T[k].set('pon el ancho', MUTED)
         T['auto'].set('—' if st['autonomy_h'] is None else '%d h %02d min' % (int(st['autonomy_h']), int(st['autonomy_h'] % 1 * 60)))
-        fp = st['fuel_pct']
-        T['tank'].set('—' if fp is None else '%.0f %%  (%.0f L)' % (fp, st['fuel_liters']),
-                      RED if isinstance(fp, (int, float)) and fp < ec.FUEL_CRIT else AMBER if isinstance(fp, (int, float)) and fp < ec.FUEL_WARN else TXT)
 
         a = self.acc
         T['s_time'].set('%d:%02d' % (int(a.work_s // 60), int(a.work_s % 60)) if a.work_s else '—')
@@ -822,6 +881,32 @@ class App(tk.Tk):
         T['s_over'].set(fmt(a.overload_pct, 0, ' %') if a.work_s else '—', RED if a.overload_pct > 5 else TXT)
         T['s_slip'].set(fmt(a.high_slip_pct, 0, ' %') if a.work_s else '—', AMBER if a.high_slip_pct > 10 else TXT)
 
+    def _fill_fuel_transport(self, st, price):
+        T = self.tiles
+        if st['cargo'] == 'loaded':
+            T['haph'].set('%.1f t · %.0f %%' % (st['cargo_mass_t'], st['cargo_pct']), TEAL)
+        else:
+            T['haph'].set('Vacío' if st['cargo'] else '—')
+        l100, best = st['l_per_100km'], st['best_l_per_100km']
+        col = TXT
+        if l100 is not None and best:
+            col = LIME if l100 <= best * 1.1 else AMBER if l100 <= best * 1.3 else RED
+        if any(c['status'] == 'crit' for c in st['checks'] if c['id'] in ('load', 'speed')):
+            col = RED
+        T['lpha'].set(fmt(l100), col)
+        T['cost'].set(fmt(st['cost_per_100km'], 2) if price else '—')
+        T['auto'].set('—' if st['autonomy_km'] is None else '%.0f km' % st['autonomy_km'])
+
+        a = self.acc_t
+        T['s_time'].set('%d:%02d' % (int(a.work_s // 60), int(a.work_s % 60)) if a.work_s else '—')
+        T['s_l'].set(fmt(a.liters, 1) if a.work_s else '—')
+        T['s_ha'].set(fmt(a.km, 2) if a.work_s else '—')
+        T['s_lpha'].set(fmt(a.liters_per_100km))
+        T['s_cost'].set(fmt(a.liters * price, 2) if a.work_s and price else '—')
+        T['s_score'].set(fmt(a.avg_score, 0), score_color(a.avg_score))
+        T['s_over'].set(fmt(a.overload_pct, 0, ' %') if a.work_s else '—', RED if a.overload_pct > 5 else TXT)
+        T['s_slip'].set(fmt(a.high_slip_pct, 0, ' %') if a.work_s else '—', AMBER if a.high_slip_pct > 10 else TXT)
+
     # ── panel: histórico por velocidad ────────────────────────────────────
     def _draw_chart(self, st, width):
         cv = self.cv_chart
@@ -830,16 +915,23 @@ class App(tk.Tk):
         if w < 120 or h < 100:
             return
         group = self.focus or self.hist
-        prof = st['profile']
+        g_transport = bool(group) and group['workType'] == 'TRANSPORT'
+        prof = st['profile'] if (not group or g_transport == st['transport']) else ec.resolve_speed_profile(group['workType'], group['implement'])
         if self.focus:
-            lbl = '%s · %s · %s' % (self.focus['vehicle'][-18:], WORK_LABELS.get(self.focus['workType'], self.focus['workType']),
-                                    'sin campo' if self.focus['campo'] is None else 'campo %d' % self.focus['campo'])
-            self.p_chart.sub.config(text='viendo: ' + lbl, fg=LIME)
+            f = self.focus
+            kind = ('transporte ' + CARGO_LABELS.get(f.get('cargo'), '')) if f['workType'] == 'TRANSPORT' else \
+                '%s · %s' % (WORK_LABELS.get(f['workType'], f['workType']), 'sin campo' if f['campo'] is None else 'campo %d' % f['campo'])
+            self.p_chart.sub.config(text='viendo: %s · %s' % (f['vehicle'][-18:], kind), fg=LIME)
+        elif st['transport']:
+            self.p_chart.sub.config(text='transporte %s%s' % (CARGO_LABELS.get(st['cargo'], ''),
+                                                              ' · otro remolque' if self.hist_scope == 'vehiculo' else ''), fg=MUTED)
         else:
             self.p_chart.sub.config(text={'campo': 'este campo', 'todos': 'todos los campos'}.get(self.hist_scope, ''), fg=MUTED)
         if not group:
-            cv.create_text(w / 2, h / 2, fill=SEC, font=F_BASE, justify='center',
-                           text='Sin historial para este vehículo + herramienta.' + chr(10) + 'Cada vez que trabajes se graba y esta gráfica se irá llenando.')
+            msg = ('Aún no hay transporte %s grabado para este vehículo.' % CARGO_LABELS.get(st['cargo'], '') + chr(10) +
+                   'Cada trayecto se graba y esta gráfica se irá llenando.') if st['transport'] else \
+                ('Sin historial para este vehículo + herramienta.' + chr(10) + 'Cada vez que trabajes se graba y esta gráfica se irá llenando.')
+            cv.create_text(w / 2, h / 2, fill=SEC, font=F_BASE, justify='center', text=msg)
             return
 
         xmax = prof['max'] * 1.3
@@ -849,10 +941,12 @@ class App(tk.Tk):
             return
 
         def cost(b):
+            if g_transport:
+                return b['avgFuelLh'] / b['avgSpeed'] * 100.0
             if width > 0:
                 return ec.fuel_per_ha(b['avgFuelLh'], ec.area_rate(b['avgSpeed'], width))
             return b['avgFuelLh'] / b['avgSpeed']
-        unit = 'L/ha' if width > 0 else 'L/km'
+        unit = 'L/100 km' if g_transport else ('L/ha' if width > 0 else 'L/km')
         best = ec.best_bin(group['bins'], max_speed=prof['max'])
         step, cmax = nice_scale(max(cost(b) for b in bins))
 
@@ -865,7 +959,7 @@ class App(tk.Tk):
         # zona ideal y límite del apero
         cv.create_rectangle(X(prof['idealLo']), T, X(prof['idealHi']), T + ph, fill='#1d3410', outline='')
         cv.create_line(X(prof['max']), T, X(prof['max']), T + ph, fill=RED, dash=(4, 3))
-        cv.create_text(X(prof['max']) - 3, T + 2, text='límite apero', anchor='ne', fill=RED, font=F_SMALL)
+        cv.create_text(X(prof['max']) - 3, T + 2, text='límite', anchor='ne', fill=RED, font=F_SMALL)
         # ejes
         c = 0.0
         while c <= cmax + 1e-9:
@@ -897,7 +991,7 @@ class App(tk.Tk):
         for i in range(0, len(pts), 2):
             cv.create_oval(pts[i] - 3, pts[i + 1] - 3, pts[i] + 3, pts[i + 1] + 3, fill=AMBER, outline='')
         # velocidad actual y mejor intervalo
-        if st['working']:
+        if st['moving']:
             cv.create_line(X(st['speed']), T, X(st['speed']), T + ph, fill=TXT, width=2)
         if best:
             cv.create_text(X(best['v'] + 0.5), max(Yc(cost(best)) - 9, T + 8), text='★ %.1f km/h' % best['avgSpeed'], fill=LIME, font=F_BOLD)
@@ -934,8 +1028,11 @@ class App(tk.Tk):
     # ── panel: tabla ──────────────────────────────────────────────────────
     def _fill_table(self, st, width_live):
         groups = self.feed.history
-        live = (self.payload.get('vehicleName') or '', self.payload.get('implementName') or '',
-                (self.payload.get('workType') or '').upper(), self._campo())
+        p = self.payload
+        if st['transport']:
+            live = (p.get('vehicleName') or '', p.get('implementName') or '', 'TRANSPORT', None, st['cargo'])
+        else:
+            live = (p.get('vehicleName') or '', p.get('implementName') or '', (p.get('workType') or '').upper(), self._campo(), '')
         sig = (id(groups), len(groups), live)
         if sig == self.table_sig:
             return
@@ -948,12 +1045,19 @@ class App(tk.Tk):
             ms = icfg.get('max_speed', 0.0) or None
             prof = ec.resolve_speed_profile(g['workType'], g['implement'], ms)
             best = ec.best_bin(g['bins'], max_speed=prof['max'])
-            lha = ec.fuel_per_ha(g['avgFuelLh'], ec.area_rate(g['avgSpeed'], width)) if width > 0 else None
-            is_live = (g['vehicle'], g['implement'], g['workType'], g['campo']) == live
+            is_transport = g['workType'] == 'TRANSPORT'
+            if is_transport:                                              # el transporte se mide por distancia
+                cost_txt = '%.1f/100' % (g['avgFuelLh'] / g['avgSpeed'] * 100.0) if g['avgSpeed'] > 0 else '—'
+                impl_txt = '%s · %s' % (short_impl(g['vehicle'], g['implement']), CARGO_LABELS.get(g.get('cargo'), '?'))
+            else:
+                lha = ec.fuel_per_ha(g['avgFuelLh'], ec.area_rate(g['avgSpeed'], width)) if width > 0 else None
+                cost_txt = '—' if lha is None else '%.1f' % lha
+                impl_txt = short_impl(g['vehicle'], g['implement'])
+            is_live = (g['vehicle'], g['implement'], g['workType'], g['campo'], g.get('cargo', '')) == live
             self.tree.insert('', 'end', iid=str(i), tags=('live',) if is_live else (), values=(
-                g['vehicle'], short_impl(g['vehicle'], g['implement']),
+                g['vehicle'], impl_txt,
                 '—' if g['campo'] is None else g['campo'], g['sessions'], '%.1f' % g['avgSpeed'],
-                '%.0f%%' % g['avgLoad'], '%.1f' % g['avgFuelLh'], '—' if lha is None else '%.1f' % lha,
+                '%.0f%%' % g['avgLoad'], '%.1f' % g['avgFuelLh'], cost_txt,
                 '—' if best is None else '%.1f' % best['avgSpeed']))
         if sel and self.tree.exists(sel[0]):
             self.tree.selection_set(sel[0])

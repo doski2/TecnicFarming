@@ -33,6 +33,9 @@ SPEED_PROFILES = {
     'SPRAYER':    {'min': 8.0, 'idealLo': 10.0, 'idealHi': 16.0, 'max': 20.0},
     'FERTILIZER': {'min': 8.0, 'idealLo': 10.0, 'idealHi': 16.0, 'max': 20.0},
     'FIELDWORK':  {'min': 5.0, 'idealLo': 8.0,  'idealHi': 14.0, 'max': 18.0},
+    # Transporte: solo referencia. Manda el límite del juego (remolque/vehículo) y, sobre todo, tu historial por velocidad
+    # separado en vacío y cargado.
+    'TRANSPORT':  {'min': 10.0, 'idealLo': 20.0, 'idealHi': 45.0, 'max': 50.0},
 }
 DEFAULT_PROFILE = {'min': 5.0, 'idealLo': 8.0, 'idealHi': 14.0, 'max': 18.0}
 
@@ -97,7 +100,8 @@ def resolve_speed_profile(work_type, implement_name='', max_override=None, overr
     if max_override and max_override > 0:
         # El usuario fija el límite real del apero: se baja la zona ideal si no cabe.
         prof['max'] = float(max_override)
-        prof['idealHi'] = min(prof['idealHi'], round(prof['max'] * 0.85, 1))
+        margin = 0.95 if (work_type or '').upper() == 'TRANSPORT' else 0.85   # en carretera se va cerca del límite
+        prof['idealHi'] = min(prof['idealHi'], round(prof['max'] * margin, 1))
         prof['idealLo'] = min(prof['idealLo'], max(prof['idealHi'] - 1.0, 0.5))
         prof['min'] = min(prof['min'], prof['idealLo'])
         source = override_source
@@ -239,10 +243,14 @@ GAME_LIMIT_MAX = 40.0   # por encima es la velocidad del propio vehículo, no el
 GAME_LIMIT_SOURCE = 'límite del juego (MR)'
 
 
-def game_speed_limit(d):
-    """Límite de velocidad efectivo que manda el mod (VehicleMotor.getSpeedLimit, km/h) o None si no hay."""
+def game_speed_limit(d, transport=False):
+    """
+    Límite de velocidad efectivo que manda el mod (VehicleMotor.getSpeedLimit, km/h) o None si no hay.
+    En campo, por encima de GAME_LIMIT_MAX es la velocidad del propio vehículo y no se usa; en transporte el límite
+    del remolque (40, 50 km/h…) es justo lo que importa.
+    """
     lim = _num(d.get('speedLimit'))
-    return lim if 0 < lim < GAME_LIMIT_MAX else None
+    return lim if 0 < lim < (99.0 if transport else GAME_LIMIT_MAX) else None
 
 
 def tool_wear_index(speed_kmh, limit_kmh):
@@ -253,6 +261,19 @@ def tool_wear_index(speed_kmh, limit_kmh):
     if not limit_kmh or limit_kmh <= 0:
         return 0.0
     return (max(speed_kmh, 0.0) / limit_kmh) ** 1.5
+
+
+def speed_cap(d, prof, slip_pct=None):
+    """
+    Velocidad a partir de la cual se considera que te pasas del límite. Con el límite real del juego y una transmisión CVT,
+    MR fija la velocidad objetivo en `límite × (1 + patinaje)` (MR_WheelsUtil.lua, mrUpdateWheelsPhysicsCVT): con patinaje
+    la velocidad sobre el suelo puede superar el límite sin que sea un exceso. En el resto de casos, el límite tal cual.
+    """
+    cap = prof['max']
+    if prof.get('source') == GAME_LIMIT_SOURCE and (d.get('transmissionType') or '').lower() == 'cvt':
+        slip = slip_percent(d) if slip_pct is None else slip_pct
+        cap *= 1.0 + max(slip, 0.0) / 100.0
+    return cap
 
 
 def slope_degrees(d):
@@ -311,6 +332,29 @@ def pedal_for_speed(bins, speed, min_samples=5):
         if s0 <= speed <= s1:
             return a0 if s1 == s0 else a0 + (a1 - a0) * (speed - s0) / (s1 - s0)
     return pts[-1][1]
+
+
+# Carga transportada: por encima de este % de la capacidad (o de estas toneladas) se considera "cargado"
+CARGO_LOADED_PCT = 10.0
+CARGO_LOADED_T = 1.0
+TRANSPORT_MIN_SPEED = 3.0      # km/h; mismo mínimo que el grabador (maniobras y paradas no cuentan)
+
+
+def cargo_state(cargo_pct, cargo_mass_t):
+    """'loaded' o 'empty' según lo que lleva el vehículo y sus remolques (sin contar combustible)."""
+    return 'loaded' if (_num(cargo_pct) >= CARGO_LOADED_PCT or _num(cargo_mass_t) >= CARGO_LOADED_T) else 'empty'
+
+
+def is_transporting(d):
+    """Desplazamiento sin trabajar (apero subido, remolque o vehículo solo) por encima del mínimo; igual que el grabador."""
+    if d.get('isInVehicle') is False:
+        return False
+    return (not d.get('implementLowered')) and abs(_num(d.get('speed'))) >= TRANSPORT_MIN_SPEED
+
+
+def work_mode(d):
+    """'work' (trabajo en campo), 'transport' o 'idle'."""
+    return 'work' if is_working(d) else 'transport' if is_transporting(d) else 'idle'
 
 
 def is_working(d):
@@ -448,7 +492,7 @@ def protection_checks(d, prof):
                    'limit': 'aviso %.0f %%' % SLIP_WARN, 'status': _level(slip, SLIP_WARN, SLIP_CRIT)})
 
     if working:
-        if speed > prof['max']:
+        if speed > speed_cap(d, prof, slip):
             st = 'crit'
         elif speed > prof['idealHi']:
             st = 'warn'
@@ -500,8 +544,10 @@ def build_advice(d, prof, rec, checks, limit=6):
     by_id = {c['id']: c for c in checks}
 
     if speed >= MIN_WORK_SPEED:
-        if speed > prof['max']:
-            out.append(('crit', 'Pasas del límite de la herramienta (%.0f km/h): baja a %.1f km/h.' % (prof['max'], rec['speed'])))
+        transport = rec.get('mode') == 'transport'
+        if speed > speed_cap(d, prof, slip):
+            out.append(('crit', 'Pasas del límite %s (%.0f km/h): baja a %.1f km/h.'
+                        % ('del vehículo o remolque' if transport else 'de la herramienta', prof['max'], rec['speed'])))
         if load > LOAD_CRIT:
             out.append(('crit', 'Motor sobrecargado (%.0f %%): baja a %.1f km/h o cambia a una marcha más corta.' % (load, rec['speed'])))
         elif load > LOAD_WARN:
@@ -534,13 +580,27 @@ def build_advice(d, prof, rec, checks, limit=6):
             else:
                 out.append(('warn', 'Motor al límite de vueltas: sube de marcha y baja RPM.'))
         if load and load < LOAD_OPT_LO and speed < prof['idealHi'] and slip <= SLIP_WARN and not out:
-            out.append(('info', 'Carga baja (%.0f %%): puedes subir a %.1f km/h y acabar antes gastando menos por hectárea.' % (load, rec['speed'])))
+            out.append(('info', 'Carga baja (%.0f %%): puedes subir a %.1f km/h y %s.'
+                        % (load, rec['speed'], 'gastar menos por kilómetro' if transport else 'acabar antes gastando menos por hectárea')))
         if load and load < 50:
             band_max = _num(d.get('mrPowerBandMaxRpm'))
             if band_max > 0 and rpm > band_max:
                 out.append(('info', 'Con tan poca carga sobran vueltas: sube de marcha y baja RPM para ahorrar combustible.'))
-        if speed < prof['min']:
+        if speed < prof['min'] and not transport:
             out.append(('info', 'Velocidad por debajo de %.0f km/h: la herramienta rinde poco a este paso.' % prof['min']))
+        if transport:
+            mass_cargo, pct_cargo = _num(d.get('cargoMassT')), _num(d.get('cargoPct'))
+            now_txt = ('cargado (%.1f t, %.0f %%)' % (mass_cargo, pct_cargo)) if rec.get('cargo') == 'loaded' else 'vacío'
+            alt = rec.get('alt')
+            if rec.get('best_l100'):
+                txt = 'Transporte %s: lo más económico en tu historial es ~%.0f km/h (%.1f L/100 km).' % (
+                    now_txt, rec['best_speed'], rec['best_l100'])
+                if alt:
+                    txt += ' %s: ~%.0f km/h (%.1f L/100 km).' % ('Vacío' if alt['cargo'] == 'empty' else 'Cargado',
+                                                                  alt['speed'], alt['l_per_100km'])
+                out.append(('info', txt))
+            else:
+                out.append(('info', 'Transporte %s: aún no hay historial para recomendar velocidad; se está grabando.' % now_txt))
 
     for cid in ('temp', 'wear', 'fuel'):
         c = by_id.get(cid)
@@ -552,7 +612,7 @@ def build_advice(d, prof, rec, checks, limit=6):
 
     if not out:
         out.append(('ok', 'Todo en orden: mantén el ritmo.' if speed >= MIN_WORK_SPEED
-                    else 'Sin trabajo en curso. Baja la herramienta y avanza para ver recomendaciones.'))
+                    else 'Sin trabajo ni transporte en curso. Avanza para ver recomendaciones.'))
 
     order = {'crit': 0, 'warn': 1, 'info': 2, 'ok': 3}
     out.sort(key=lambda t: order[t[0]])
@@ -561,18 +621,25 @@ def build_advice(d, prof, rec, checks, limit=6):
 
 # ── Análisis completo de una muestra en vivo ─────────────────────────────────
 
-def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None):
+def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None, hist_alt=None):
     """
     Todo lo que la GUI muestra para una muestra de telemetría `d` (payload del backend).
-    `hist` es el grupo de historial aplicable (ver select_history) o None.
+    `hist` es el grupo de historial aplicable (ver select_history) o None. En transporte, `hist_alt` es el del otro
+    estado de carga (vacío frente a cargado) para comparar.
     """
-    work_type = (d.get('workType') or '').upper()
+    mode = work_mode(d)
+    working, transport = mode == 'work', mode == 'transport'
+    moving = working or transport
+    # En transporte el apero (si lo hay) va subido: no manda su velocidad de trabajo sino la de carretera
+    work_type = 'TRANSPORT' if transport else (d.get('workType') or '').upper()
+    impl_name = '' if transport else (d.get('implementName') or '')
+
     # El límite real del juego manda; si el usuario puso uno más bajo (por protección), manda el suyo.
-    game_lim = game_speed_limit(d)
+    game_lim = game_speed_limit(d, transport)
     if game_lim and (not max_speed or game_lim <= max_speed):
-        prof = resolve_speed_profile(work_type, d.get('implementName') or '', game_lim, GAME_LIMIT_SOURCE)
+        prof = resolve_speed_profile(work_type, impl_name, game_lim, GAME_LIMIT_SOURCE)
     else:
-        prof = resolve_speed_profile(work_type, d.get('implementName') or '', max_speed)
+        prof = resolve_speed_profile(work_type, impl_name, max_speed)
 
     speed = abs(_num(d.get('speed')))
     load = _num(d.get('motorLoad'))
@@ -581,7 +648,6 @@ def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None):
     slip = slip_percent(d)
     slope = slope_degrees(d)
     pitch_now = _num(d.get('pitch'))
-    working = is_working(d)
 
     best = best_bin(hist['bins'], max_speed=prof['max']) if hist else None
     haph = area_rate(speed, width_m)
@@ -590,7 +656,12 @@ def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None):
     if best and width_m > 0:
         best_lpha = fuel_per_ha(best['avgFuelLh'], area_rate(best['avgSpeed'], width_m))
 
-    if working:
+    # Transporte: el consumo se mide por distancia (L/100 km) y el estado de carga decide qué historial vale
+    cargo = cargo_state(d.get('cargoPct'), d.get('cargoMassT')) if transport else None
+    l100 = lph / speed * 100.0 if (transport and speed > 0) else None
+    best_l100 = best['avgFuelLh'] / best['avgSpeed'] * 100.0 if (transport and best) else None
+
+    if moving:
         parts = {
             # En bajada la carga baja la pone la gravedad, no es falta de aprovechamiento: no puntúa
             'load': None if pitch_now <= -CLIMB_DEG else score_load(load),
@@ -598,7 +669,7 @@ def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None):
             'slip': score_slip(slip),
             'rpm': score_rpm(rpm, _num(d.get('mrPowerBandMinRpm')), _num(d.get('mrPowerBandMaxRpm')),
                              _num(d.get('mrPeakPowerRpm'))),
-            'fuel': score_fuel(lpha, best_lpha),
+            'fuel': score_fuel(l100, best_l100) if transport else score_fuel(lpha, best_lpha),
         }
     else:
         parts = {k: None for k in WEIGHTS}
@@ -607,21 +678,30 @@ def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None):
     pitch, roll, mass = _num(d.get('pitch')), _num(d.get('roll')), _num(d.get('totalMassT'))
     rec = recommend_speed(speed, load, slip, slope, prof, best['avgSpeed'] if best else None, pitch)
 
-    # Pedal: el actual y el que, según tu historial, corresponde a la velocidad recomendada
-    # Se recomienda el CAMBIO de pedal que la curva del historial asocia al cambio de velocidad, partiendo del
+    # Pedal: se recomienda el CAMBIO de pedal que la curva del historial asocia al cambio de velocidad, partiendo del
     # pedal real: así la pendiente (que ayuda o frena y desplaza toda la curva) no falsea la recomendación.
     pedal = clamp(_num(d.get('accelerator')), 0.0, 100.0)
     rec_pedal = None
-    if hist and working:
+    if hist and moving:
         f_now, f_rec = pedal_for_speed(hist['bins'], speed), pedal_for_speed(hist['bins'], rec['speed'])
         if f_now is not None and f_rec is not None:
             rec_pedal = clamp(pedal + (f_rec - f_now), 0.0, 100.0)
-    rec['pedal'] = pedal if working else None
+    rec['pedal'] = pedal if moving else None
     rec['rec_pedal'] = round(rec_pedal, 1) if rec_pedal is not None else None
 
+    # Vacío frente a cargado: lo más económico en el otro estado de carga
+    alt = None
+    if transport and hist_alt:
+        alt_best = best_bin(hist_alt['bins'], max_speed=prof['max'])
+        if alt_best:
+            alt = {'cargo': hist_alt.get('cargo'), 'speed': alt_best['avgSpeed'],
+                   'l_per_100km': round(alt_best['avgFuelLh'] / alt_best['avgSpeed'] * 100.0, 1)}
+    rec.update({'mode': mode, 'cargo': cargo, 'alt': alt, 'best_l100': round(best_l100, 1) if best_l100 else None,
+                'best_speed': best['avgSpeed'] if best else None})
+
     # Peso e inclinación: lo que cuesta la pendiente y qué carga habría en llano
-    slope_kw = slope_power_kw(mass, pitch, speed) if working else 0.0
-    share = slope_share(slope_kw, _num(d.get('powerKW'))) if working else None
+    slope_kw = slope_power_kw(mass, pitch, speed) if moving else 0.0
+    share = slope_share(slope_kw, _num(d.get('powerKW'))) if moving else None
     load_flat = max(load * (1.0 - share), 0.0) if share is not None else None
 
     checks = protection_checks(d, prof)
@@ -629,7 +709,11 @@ def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None):
 
     fuel_l = _num(d.get('fuelLiters'))
     return {
-        'working': working, 'profile': prof,
+        'mode': mode, 'working': working, 'transport': transport, 'moving': moving, 'profile': prof,
+        'cargo': cargo, 'cargo_pct': _num(d.get('cargoPct')), 'cargo_mass_t': _num(d.get('cargoMassT')),
+        'l_per_100km': l100, 'cost_per_100km': l100 * price if (l100 and price) else None,
+        'best_l_per_100km': best_l100, 'alt': alt,
+        'autonomy_km': (fuel_l / (lph / speed)) if (transport and lph > 0 and speed > 0 and fuel_l > 0) else None,
         'pedal': pedal, 'rec_pedal': rec['rec_pedal'],
         'mass_t': mass, 'pitch': pitch, 'roll': roll, 'slope_kw': slope_kw, 'slope_share': share, 'load_flat': load_flat,
         'speed': speed, 'load': load, 'rpm': rpm, 'lph': lph, 'slip': slip, 'slope': slope,
@@ -664,10 +748,10 @@ class SessionAccumulator:
         self.max_temp = 0.0
         self.speed_sum = 0.0
 
-    def update(self, d, dt, width_m=0.0, score=None):
-        """dt en segundos desde la muestra anterior (se limita a 2 s para no inventar tiempo)."""
+    def update(self, d, dt, width_m=0.0, score=None, transport=False):
+        """dt en segundos desde la muestra anterior (se limita a 2 s). `transport`: cuenta transporte en vez de trabajo."""
         dt = clamp(dt, 0.0, 2.0)
-        if dt <= 0 or not is_working(d):
+        if dt <= 0 or not (is_transporting(d) if transport else is_working(d)):
             return
         speed = abs(_num(d.get('speed')))
         load = _num(d.get('motorLoad'))
@@ -699,6 +783,10 @@ class SessionAccumulator:
         return self.liters * 3600.0 / self.work_s if self.work_s else 0.0
 
     @property
+    def liters_per_100km(self):
+        return self.liters / self.km * 100.0 if self.km > 0.05 else None
+
+    @property
     def liters_per_ha(self):
         return self.liters / self.hectares if self.hectares > 0 else None
 
@@ -726,8 +814,8 @@ def _new_bin():
     return {'n': 0, 'speed': 0.0, 'load': 0.0, 'fuel': 0.0, 'slip': 0.0, 'rpm': 0.0, 'accel': 0.0}
 
 
-def _new_group(vehicle, implement, work_type, campo):
-    return {'vehicle': vehicle, 'implement': implement, 'workType': work_type, 'campo': campo,
+def _new_group(vehicle, implement, work_type, campo, cargo=''):
+    return {'vehicle': vehicle, 'implement': implement, 'workType': work_type, 'campo': campo, 'cargo': cargo,
             'sessions': 0, 'samples': 0, 'speed': 0.0, 'load': 0.0, 'fuel': 0.0, 'slip': 0.0, 'rpm': 0.0,
             'peakLoad': 0.0, 'overload': 0, 'highSlip': 0, 'lastDate': '', 'bins': {}}
 
@@ -745,7 +833,9 @@ def aggregate_samples(samples, campo=None, date=''):
         if not isinstance(load, (int, float)) or not isinstance(fuel, (int, float)):
             continue
         speed = abs(_num(s.get('speed')))
-        key = (s.get('tractorId') or '', s.get('implementName') or '', s.get('workType') or 'UNKNOWN', campo)
+        work = s.get('workType') or 'UNKNOWN'
+        cargo = cargo_state(s.get('cargoPct'), s.get('cargoMassT')) if work == 'TRANSPORT' else ''
+        key = (s.get('tractorId') or '', s.get('implementName') or '', work, campo, cargo)
         g = groups.get(key)
         if g is None:
             g = _new_group(*key)
@@ -790,7 +880,7 @@ def _finalize(g):
     r1 = lambda v: round(v, 1)
     return {
         'vehicle': g['vehicle'], 'implement': g['implement'], 'workType': g['workType'], 'campo': g['campo'],
-        'sessions': g['sessions'], 'samples': n, 'hours': round(n / 3600.0, 2),
+        'cargo': g.get('cargo', ''), 'sessions': g['sessions'], 'samples': n, 'hours': round(n / 3600.0, 2),
         'avgSpeed': r1(g['speed'] / n), 'avgLoad': r1(g['load'] / n), 'avgFuelLh': r1(g['fuel'] / n),
         'avgSlip': r1(g['slip'] / n), 'avgRpm': round(g['rpm'] / n), 'peakLoad': r1(g['peakLoad']),
         'overloadPct': r1(100.0 * g['overload'] / n), 'highSlipPct': r1(100.0 * g['highSlip'] / n),
@@ -877,6 +967,7 @@ def merge_final_groups(groups):
     first = groups[0]
     return {
         'vehicle': first['vehicle'], 'implement': first['implement'], 'workType': first['workType'], 'campo': None,
+        'cargo': first.get('cargo', ''),
         'sessions': sum(g['sessions'] for g in groups), 'samples': n, 'hours': round(n / 3600.0, 2),
         'avgSpeed': round(w('avgSpeed'), 1), 'avgLoad': round(w('avgLoad'), 1), 'avgFuelLh': round(w('avgFuelLh'), 1),
         'avgSlip': round(w('avgSlip'), 1), 'avgRpm': round(w('avgRpm')),
@@ -890,12 +981,14 @@ def merge_final_groups(groups):
     }
 
 
-def select_history(groups, vehicle, implement, work_type, campo, min_samples=60):
+def select_history(groups, vehicle, implement, work_type, campo, min_samples=60, cargo='', any_implement=False):
     """
     Historial aplicable al contexto actual. Devuelve (grupo|None, ámbito) con ámbito
-    'campo' (mismo vehículo+herramienta+trabajo+campo), 'todos' (todos los campos) o None.
+    'campo' (mismo vehículo+herramienta+trabajo+campo), 'todos' (todos los campos) o 'vehiculo' (transporte: cualquier
+    remolque de ese vehículo cuando no hay datos con el actual). `cargo` separa vacío y cargado en el transporte.
     """
-    same = [g for g in groups if g['vehicle'] == vehicle and g['implement'] == implement and g['workType'] == work_type]
+    same_cargo = [g for g in groups if g['vehicle'] == vehicle and g['workType'] == work_type and g.get('cargo', '') == cargo]
+    same = [g for g in same_cargo if g['implement'] == implement]
     if campo is not None:
         exact = [g for g in same if g['campo'] == campo]
         if exact and exact[0]['samples'] >= min_samples:
@@ -903,6 +996,10 @@ def select_history(groups, vehicle, implement, work_type, campo, min_samples=60)
     merged = merge_final_groups(same)
     if merged and merged['samples'] >= min_samples:
         return merged, 'todos'
+    if any_implement:
+        merged = merge_final_groups(same_cargo)
+        if merged and merged['samples'] >= min_samples:
+            return merged, 'vehiculo'
     return None, None
 
 

@@ -4,7 +4,7 @@
 
 SHTelemetry es un mod para Farming Simulator 2025 que captura datos de telemetría en tiempo real del
 vehículo y los envía a través de una Named Pipe (Windows) para ser procesados por el backend Node.js
-y visualizados en el dashboard HTML.
+y visualizados en la GUI de eficiencia (`start_eficiencia.bat`).
 
 **Versión actual:** 2.2
 **Estado:** ✅ Producción
@@ -54,18 +54,13 @@ SHTelemetry/
 
 3. **Activa el mod** en el gestor de mods
 
-4. **Inicia el servidor Node.js**
+4. **Inicia la GUI** (crea la pipe y recibe los datos)
 
-   ```bash
-   cd c:\Users\doski\TecnicFarming\Dashboard\backend
-   npm start
+   ```bat
+   start_eficiencia.bat
    ```
 
-5. **Abre el dashboard**
-
-   ```text
-   Abre: http://localhost:8080
-   ```
+   Alternativa con backend Node: `start.bat` (solo un programa puede tener la pipe).
 
 ## 📊 Cómo funciona
 
@@ -76,11 +71,9 @@ Juego (FS25)
     ↓ (Lua: SHTelemetry.lua + SHTelemetry_Extensions.lua)
 Named Pipe: \\.\pipe\SHTelemetry
     ↓ (JSON línea por línea)
-Backend Node.js (TelemetryService)
-    ↓ (Socket.io / WebSocket)
-Dashboard HTML (Vanilla JS)
+GUI de escritorio (telemetry_source.py)  — o —  Backend Node.js (TelemetryService)
     ↓
-Visualización en vivo + grabación JSONL
+Pantalla de eficiencia en vivo + grabación JSONL en Data/sessions
 ```
 
 ### Ciclo de captura
@@ -88,8 +81,8 @@ Visualización en vivo + grabación JSONL
 1. **Cada 10ms** el mod captura datos del vehículo
 2. **Serializa** a JSON
 3. **Envía** a Named Pipe
-4. **Servidor lee** y broadcast por WebSocket
-5. **Dashboard recibe** y renderiza
+4. **La GUI (o el backend) lee** la línea y la normaliza
+5. **La GUI calcula y dibuja**, y graba la muestra cada segundo
 
 ## 🔧 Configuración
 
@@ -183,12 +176,12 @@ Documentación del proyecto TecnicFarming:
 
 ## 🐛 Troubleshooting
 
-### "La telemetría no aparece en el dashboard"
+### "La telemetría no aparece en la GUI"
 
 1. ¿Está el mod activado en el gestor de mods?
-2. ¿Está el servidor Node.js corriendo? (`npm start`)
-3. ¿El dashboard está abierto en <http://localhost:8080>?
-4. Verifica los logs en F10 (consola del juego) y en `Dashboard/backend/logs/`
+2. ¿Está abierta la GUI (`start_eficiencia.bat`) o el backend (`start.bat`)? Solo uno de los dos puede tener la pipe.
+3. ¿La barra superior de la GUI dice «FS25 en vivo»? Si dice «Esperando a FS25», espera ~10 s: el mod reintenta la conexión.
+4. Verifica los logs en F10 (consola del juego) y, si usas el backend, en `Dashboard/backend/logs/`
 
 ### "spec_moreRealistic es nil"
 

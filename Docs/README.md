@@ -1,49 +1,47 @@
-# 📚 Documentación - Dashboard Farming Simulator 25
+# 📚 Documentación — TecnicFarming
 
-Índice central del proyecto. Cada guía tiene un propósito único — evita duplicar tablas de tests o
-checklists aquí; enlaza a la fuente canónica.
+Índice central del proyecto. Cada guía tiene un propósito único: enlaza a la fuente canónica en lugar de duplicar tablas.
 
-## 🚀 Comenzar Rápido
+## 🚀 Comenzar rápido
 
-1. **[INSTALACIÓN](./Setup/INSTALACION.md)** — Dependencias y primer arranque
-2. **[GUIA_BACKEND.md](./Setup/GUIA_BACKEND.md)** — `.env`, logs, monitoreo
-3. **[WEBSOCKET_INFO.md](./Setup/WEBSOCKET_INFO.md)** — Eventos Socket.io y campos emitidos
-4. **[TESTING.md](./Setup/TESTING.md)** — Suite de tests (43 tests, 3 suites)
+1. **[INSTALACION.md](./Setup/INSTALACION.md)** — requisitos y primer arranque de la GUI
+2. **[GUIA_BACKEND.md](./Setup/GUIA_BACKEND.md)** — backend Node opcional: `.env`, API, logs
+3. **[TESTING.md](./Setup/TESTING.md)** — suites de tests y simulador sin juego
 
-## 📖 Por Área
+## 📖 Por área
 
 ### Setup
 
-| Documento                                      | Contenido                                |
-| ---------------------------------------------- | ---------------------------------------- |
-| [INSTALACION.md](./Setup/INSTALACION.md)       | Instalación paso a paso                  |
-| [GUIA_BACKEND.md](./Setup/GUIA_BACKEND.md)     | Backend Node.js                          |
-| [WEBSOCKET_INFO.md](./Setup/WEBSOCKET_INFO.md) | Contrato WebSocket (payload del backend) |
-| [TESTING.md](./Setup/TESTING.md)               | Tests y simulador sin juego              |
+| Documento                                      | Contenido                                       |
+| ---------------------------------------------- | ----------------------------------------------- |
+| [INSTALACION.md](./Setup/INSTALACION.md)       | Instalación y primer arranque                   |
+| [GUIA_BACKEND.md](./Setup/GUIA_BACKEND.md)     | Backend Node.js (opcional) y su API             |
+| [PAYLOAD_TELEMETRIA.md](./Setup/PAYLOAD_TELEMETRIA.md) | Contrato del payload (HTTP y modo local)  |
+| [TESTING.md](./Setup/TESTING.md)               | Tests y simulador sin juego                     |
 
 ### Datos y análisis
 
-| Documento                                                    | Contenido                         |
-| ------------------------------------------------------------ | --------------------------------- |
-| [GUIA_DATOS_TELEMETRIA.md](./GUIA_DATOS_TELEMETRIA.md)       | Campos JSONL y flujo de grabación |
-| [GUIA_RENDIMIENTO_COSECHA.md](./GUIA_RENDIMIENTO_COSECHA.md) | Optimización en cosecha           |
+| Documento                                                    | Contenido                                      |
+| ------------------------------------------------------------ | ---------------------------------------------- |
+| [GUIA_DATOS_TELEMETRIA.md](./GUIA_DATOS_TELEMETRIA.md)       | Campos del mod y del `.jsonl`, flujo de grabación |
+| [GUIA_RENDIMIENTO_COSECHA.md](./GUIA_RENDIMIENTO_COSECHA.md) | Guía de trabajo de campo y rendimiento         |
 
 ### Desarrollo
 
-| Documento                                                                  | Contenido                 |
-| -------------------------------------------------------------------------- | ------------------------- |
-| [TRACCION_RUEDAS.md](./Development/TRACCION_RUEDAS.md)                     | Tracción y slip por rueda |
-| [CARGA_EJES_CALCULO.md](./Development/CARGA_EJES_CALCULO.md)               | Carga de ejes y masa      |
-| [IA_TELEMETRIA_INTELIGENTE.md](./Development/IA_TELEMETRIA_INTELIGENTE.md) | Análisis IA               |
+| Documento                                                                  | Contenido                          |
+| -------------------------------------------------------------------------- | ---------------------------------- |
+| [ANALISIS_Y_MEJORAS.md](./Development/ANALISIS_Y_MEJORAS.md)               | Pendientes, duplicados y mejoras   |
+| [TRACCION_RUEDAS.md](./Development/TRACCION_RUEDAS.md)                     | Tracción y slip por rueda          |
+| [CARGA_EJES_CALCULO.md](./Development/CARGA_EJES_CALCULO.md)               | Carga de ejes y masa               |
+| [IA_TELEMETRIA_INTELIGENTE.md](./Development/IA_TELEMETRIA_INTELIGENTE.md) | Diseño del análisis con IA         |
 
 ### Raíz del proyecto
 
-| Documento                                                         | Contenido              |
-| ----------------------------------------------------------------- | ---------------------- |
-| [README.md](../README.md)                                         | Visión general         |
-| [ESTRUCTURA_PROYECTO.md](../ESTRUCTURA_PROYECTO.md)               | Árbol de carpetas      |
-| [SISTEMA_COMPLETO_CHECKLIST.md](../SISTEMA_COMPLETO_CHECKLIST.md) | Checklist validación   |
-| [HERRAMIENTAS_RECOMENDADAS.md](../HERRAMIENTAS_RECOMENDADAS.md)   | Stack y librerías      |
+| Documento                                                         | Contenido                      |
+| ----------------------------------------------------------------- | ------------------------------ |
+| [README.md](../README.md)                                         | Visión general y GUI           |
+| [ESTRUCTURA_PROYECTO.md](../ESTRUCTURA_PROYECTO.md)               | Carpetas y flujo de datos      |
+| [SISTEMA_COMPLETO_CHECKLIST.md](../SISTEMA_COMPLETO_CHECKLIST.md) | Checklist de validación        |
 
 ## 🧪 Validar cambios
 
@@ -55,4 +53,4 @@ Detalle de suites y comandos: **[TESTING.md](./Setup/TESTING.md)**.
 
 ---
 
-**Última actualización:** 13 de septiembre de 2026
+**Última actualización:** 31 de octubre de 2026

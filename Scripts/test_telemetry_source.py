@@ -138,7 +138,7 @@ class TestRecorder(unittest.TestCase):
         self.assertEqual(list(s.keys()), [
             'ts', 'campo', 'tractorId', 'workType', 'cropType', 'implementName', 'rpm', 'torque', 'motorLoad',
             'accelerator', 'fuelUsage', 'speed', 'gear', 'wheelSlipRL', 'wheelSlipRR', 'pitch', 'roll', 'totalMassT',
-            'frontAxleLoad', 'frontAxleRatio', 'transmissionType'])
+            'frontAxleLoad', 'frontAxleRatio', 'transmissionType', 'cargoMassT', 'cargoPct', 'speedLimit'])
         self.assertEqual((s['ts'], s['campo'], s['tractorId']), (1793403229, 13, 'MF 8570'))
         self.assertEqual((s['wheelSlipRL'], s['wheelSlipRR']), (10.0, 20.0))
         self.assertEqual(s['accelerator'], 55.5)        # 55.55 se guarda con 1 decimal
@@ -162,7 +162,6 @@ class TestRecorder(unittest.TestCase):
         n.real_data = True
         cases = {
             'transporte': raw(workType='TRANSPORT'),
-            'apero subido': raw(implementLowered=False),
             'parado': raw(speed=0.1),
             'desconocido': raw(workType='UNKNOWN'),
             'simulado': raw(vehicleName='X (Simulado)'),
@@ -172,6 +171,34 @@ class TestRecorder(unittest.TestCase):
         n2 = ts.Normalizer()                      # sin juego conectado
         self.assertFalse(ts.SessionRecorder.is_recording(n2.feed(raw())))
         self.assertFalse(ts.SessionRecorder.is_recording(dict(self.p, isInVehicle=False)))
+
+    def test_transporte_vacio_y_cargado_se_graba_aparte_del_campo(self):
+        self.rec.set_campo(13)
+        n = ts.Normalizer()
+        n.real_data = True
+        # camino al campo con el apero subido: es transporte, no trabajo
+        p = n.feed(raw(implementLowered=False, speed=22.0, cargoMassT=18.5, cargoPct=82.34, speedLimit=40.0))
+        self.assertEqual(ts.SessionRecorder.record_kind(p), 'transport')
+        self.assertTrue(ts.SessionRecorder.is_recording(p))
+        self.assertTrue(self.rec.log(p, now=100))
+        files = os.listdir(os.path.join(self.dir, 'sin_campo'))
+        self.assertEqual(len(files), 1)
+        self.assertTrue(files[0].endswith('_MF_8570_TRANSPORT.jsonl'))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'campo_13')))      # el campo elegido no se usa
+        s = self.lines('sin_campo/' + files[0])[0]
+        self.assertEqual((s['workType'], s['campo'], s['speed']), ('TRANSPORT', None, 22.0))
+        self.assertEqual((s['cargoMassT'], s['cargoPct'], s['speedLimit']), (18.5, 82.3, 40.0))
+
+    def test_tipos_de_muestra(self):
+        k = ts.SessionRecorder.record_kind
+        self.assertEqual(k(raw()), 'work')
+        self.assertIsNone(k(raw(speed=0.1)))                                        # parado con el apero bajado
+        self.assertIsNone(k(raw(implementLowered=False, speed=2.0)))                # maniobra
+        self.assertEqual(k(raw(implementLowered=False, speed=3.0)), 'transport')
+        self.assertEqual(k(raw(workType='UNKNOWN', implementLowered=False, speed=30.0)), 'transport')
+        self.assertEqual(k(raw(workType='TRANSPORT', implementLowered=False, speed=-12.0)), 'transport')
+        self.assertIsNone(k(raw(workType='UNKNOWN', implementLowered=True)))        # "bajado" sin ser un apero de trabajo
+        self.assertIsNone(k(raw(isInVehicle=False)))
 
     def test_cambiar_de_campo_abre_archivo_nuevo(self):
         self.rec.set_campo(3)

@@ -20,10 +20,10 @@ start "FS25 Dashboard Backend" cmd /k npm start
 timeout /t 4 /nobreak >nul
 cd /d "%~dp0"
 start "FS25 Mock Telemetry" cmd /k node Tests\mock_telemetry_provider.js
-start "" http://localhost:8080
+start "FS25 Eficiencia" "%~dp0start_eficiencia.bat" --source http
 
 echo.
-echo [OK] Dashboard + simulador en marcha
+echo [OK] Backend + GUI + simulador en marcha
 echo [OK] Para FS25 real: cierra el mock y usa start.bat
 echo.
 pause
