@@ -306,6 +306,10 @@ export default class TelemetryService {
    * Parsear datos del JSON de SHTelemetry
    */
   parseData(obj) {
+    // El mod envía null cuando un valor es NaN/inf (ver encode_number): se ignora y se conserva el último valor válido
+    for (const k of Object.keys(obj)) {
+      if (obj[k] === null) delete obj[k];
+    }
     // Fuera del vehículo el mod solo envía isInVehicle=false: limpiar el estado
     // dependiente del vehículo para no grabar ni mostrar datos obsoletos.
     if (obj.isInVehicle === false) {

@@ -3,4 +3,4 @@ pendiente:
   (detalle en Docs/Development/ANALISIS_Y_MEJORAS.md: seccion 1 "Lua" V3 V6 V7 L1-L3, y seccion 3 codigo muerto)
 2.verificar en FS25 real los campos nuevos del mod (speedLimit, fieldId, workWidth, fuelPricePerLiter, cargo*),
   la grabacion de transporte vacio/cargado y la GUI en modo local (start_eficiencia.bat)
-3.----
+3.---- detectar la carga del remolque para diferenciar vacio y carga aunque sea poco

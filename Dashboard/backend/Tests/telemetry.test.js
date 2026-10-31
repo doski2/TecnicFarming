@@ -159,6 +159,19 @@ describe('parseData — mapeo extendido', () => {
     assert.strictEqual(svc.currentData.implementLowered, false);
   });
 
+  test('null del mod (NaN/inf) se ignora y conserva el último valor válido', () => {
+    const svc = new TelemetryService(mockLogger);
+    svc.parseData({ rpm: 1800, speed: 12, motorTemperature: 85, fuelPercentage: 40, gearName: 'D' });
+    svc.parseData({ rpm: null, speed: null, motorTemperature: null, fuelPercentage: null, gearName: null, motorLoad: null });
+    const p = svc.getCurrentData();
+    assert.strictEqual(p.engineSpeed, 1800);
+    assert.strictEqual(p.speed, 12);
+    assert.strictEqual(p.motorTemperature, 85);
+    assert.strictEqual(p.fuelPercentage, 40);
+    assert.strictEqual(p.currentGear, 'D');
+    assert.strictEqual(p.motorLoad, 0);
+  });
+
   test('speedLimit (límite efectivo de velocidad del mod) llega al payload', () => {
     const svc = new TelemetryService(mockLogger);
     assert.strictEqual(svc.getCurrentData().speedLimit, 0);   // sin dato = sin límite

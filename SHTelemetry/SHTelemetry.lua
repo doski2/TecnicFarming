@@ -559,6 +559,10 @@ local function escape_char(c)
 	return "\\" .. (escape_char_map[c] or string.format("u%04x", c:byte()))
 end
 
+-- Campo que se está codificando (para nombrar el culpable de un NaN/inf) y campos ya avisados en el log
+local encodingKey = nil
+local nonFiniteLogged = {}
+
 local function encode_nil(val)
 	return "null"
 end
@@ -598,6 +602,7 @@ local function encode_table(val, stack)
 			if type(k) ~= "string" then
 				error("invalid table: mixed or invalid key types")
 			end
+			encodingKey = k
 			table.insert(res, encode(k, stack) .. ":" .. encode(v, stack))
 		end
 		stack[val] = nil
@@ -610,9 +615,14 @@ local function encode_string(val)
 end
 
 local function encode_number(val)
-	-- Comprobar NaN, -inf e inf
+	-- NaN, -inf e inf no existen en JSON: se envían como null para no perder el frame entero
 	if val ~= val or val <= -math.huge or val >= math.huge then
-		error("unexpected number value '" .. tostring(val) .. "'")
+		local name = tostring(encodingKey)
+		if not nonFiniteLogged[name] then
+			nonFiniteLogged[name] = true
+			print("[SHTelemetry] Valor no finito (" .. tostring(val) .. ") en el campo '" .. name .. "'; se envía null")
+		end
+		return "null"
 	end
 	return string.format("%.14g", val)
 end

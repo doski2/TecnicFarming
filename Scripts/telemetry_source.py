@@ -67,6 +67,8 @@ class Normalizer:
     def feed(self, obj):
         """Incorpora una muestra del mod y devuelve el payload completo (dict nuevo)."""
         s = self.state
+        # El mod envía null cuando un valor es NaN/inf (ver encode_number): se ignora y se conserva el último valor válido
+        obj = {k: v for k, v in obj.items() if v is not None}
         if obj.get('isInVehicle') is False:
             s.update(_VEHICLE_FIELDS)
             s['isInVehicle'] = False

@@ -54,6 +54,22 @@ class TestNormalizer(unittest.TestCase):
     def test_el_limite_de_velocidad_del_mod_pasa_al_payload(self):
         self.assertEqual(ts.Normalizer().feed(raw(speedLimit=12.0))['speedLimit'], 12.0)
 
+    def test_un_null_del_mod_conserva_el_ultimo_valor_valido(self):
+        # El mod envía null cuando un valor es NaN/inf; no debe pisar el dato anterior ni romper los alias
+        n = ts.Normalizer()
+        n.feed(raw(rpm=1800, motorTemperature=85.0))
+        p = n.feed({'rpm': None, 'motorTemperature': None, 'fuelPercentage': None, 'gearName': None, 'speedLimit': None})
+        self.assertEqual(p['engineSpeed'], 1800)
+        self.assertEqual(p['motorTemperature'], 85.0)
+        self.assertEqual(p['fuelPercentage'], 40.0)
+        self.assertEqual(p['currentGear'], 'D')
+
+    def test_null_sin_dato_previo_usa_el_valor_por_defecto(self):
+        p = ts.Normalizer().feed({'motorTemperature': None, 'fuelPercentage': None, 'gearName': None})
+        self.assertEqual(p['motorTemperature'], 20.0)
+        self.assertEqual(p['fuelPercentage'], 100.0)
+        self.assertEqual(p['currentGear'], 'N')
+
     def test_slip_de_mr_manda_si_llega(self):
         p = ts.Normalizer().feed(raw(mrAvgDrivenWheelsSlip=0.07))
         self.assertEqual(p['mrAvgDrivenWheelsSlip'], 0.07)

@@ -37,12 +37,15 @@ Leyenda: 🔴 alta (datos incorrectos / pérdida de datos) · 🟠 media · 🟡
 - Campos nuevos del mod documentados en [GUIA_DATOS_TELEMETRIA.md](../GUIA_DATOS_TELEMETRIA.md); reglas de MR verificadas en la memoria
   del proyecto (`mr-formulas-eficiencia`), vigentes en MR 0.26.10.30.
 
-**Tests (2026-10-31):** backend 37/37, Python: 117 (eficiencia) y 26 (fuente local y grabador) — 180 en total con `run_tests.bat`.
+**Tests (2026-10-31):** backend 38/38, Python: 117 (eficiencia) y 28 (fuente local y grabador) — 183 en total con `run_tests.bat`.
 
 **Pendiente de verificar con FS25 real** (no hay intérprete de Lua en el equipo; solo se comprobó el equilibrio de bloques):
 
 - Los cambios del Lua del 2026-10-22 (V1, V2, V4, V5, V8): que un tractor con remolque o contrapeso no marque `GRABANDO` con el apero
   subido y parado, que `speedMs` cambie con la velocidad y que el patinaje coincida con el de MR.
+- N2 (2026-10-31): `encode_number` envía NaN/inf como `null` y avisa una sola vez por campo en el log. El backend (`parseData`) y la GUI
+  (`Normalizer.feed`) ignoran los `null` de primer nivel y conservan el último valor válido (con tests). Comprobar en FS25 que un NaN ya no
+  congela la telemetría.
 - Los campos nuevos: `speedLimit`, `fieldId`, `farmlandId`, `workWidth`, `fuelPricePerLiter`, `fuelUsageSetting`, `cargoMassT`,
   `cargoPct`, `cargoLiters`, `cargoCapacityL`. Las pacas sobre un remolque no son unidades de llenado: ese remolque saldrá «vacío».
 - La grabación a 1 muestra/s en trabajo y en transporte, la parada al bajarse del vehículo, la reconexión del mod y la pipe local de la
@@ -52,13 +55,40 @@ Leyenda: 🔴 alta (datos incorrectos / pérdida de datos) · 🟠 media · 🟡
 
 ---
 
+## Punto de partida para la próxima sesión (2026-10-31)
+
+**Qué se hizo en la última sesión:** se cerró **N2** (NaN/inf en el JSON del mod) y se sacó de §1.
+
+- `SHTelemetry/SHTelemetry.lua`: `encode_number` devuelve `null` en vez de `error()`; `encode_table` guarda la clave en curso en
+  `encodingKey` y se avisa una sola vez por campo (`nonFiniteLogged`).
+- `Dashboard/backend/src/services/telemetry.js` (`parseData`) y `Scripts/telemetry_source.py` (`Normalizer.feed`): descartan los `null` de
+  primer nivel y conservan el último valor válido. Tests nuevos en `Dashboard/backend/Tests/telemetry.test.js` y
+  `Scripts/test_telemetry_source.py`.
+- **Sin commitear.** Archivos tocados: los tres anteriores, sus dos tests y este documento. `pendiente.txt` también aparece modificado, pero
+  no por este trabajo. Verificado: `npm test` (38/38) y `python Scripts/test_telemetry_source.py` (28/28). El Lua no se ha podido ejecutar
+  (no hay intérprete en el equipo): solo está revisado a mano.
+
+**Siguiente paso: N8** (fase 2 del plan). Notas para empezar sin reexplorar:
+
+- Backend: `_logSample` en `Dashboard/backend/src/services/telemetry.js` calcula `wheelSlipRL/RR` como `longSlip × 100` sin tope. Acotar a 0–100.
+- GUI/grabador: `SessionRecorder.build_sample` (`Scripts/telemetry_source.py`) hace lo mismo (`slip(i)`), y debe cambiar igual. Es la
+  duplicación D13: tocar los dos lados y sus tests.
+- Lua: `mrLastLongSlip` se guarda con `math.abs` (en `SHTelemetry_Extensions.lua`, `captureWheelData`); para conservar el signo hay que enviar
+  también el valor con signo (campo nuevo, p. ej. `longSlipSigned`; documentarlo en `GUIA_DATOS_TELEMETRIA.md`).
+- Decidir antes: ¿el signo se guarda en el `.jsonl` (cambia el formato → `schemaVersion`, §7.3) o solo se envía a la GUI?
+- Después de N8: N3 (posición de ruedas, requiere FS25), y la fase 1 del plan (verificar en juego todo lo pendiente de «Estado actual»).
+
+**Comandos útiles:** `run_tests.bat` (suite completa), `cd Dashboard/backend && npm test`, `python Scripts/test_telemetry_source.py`,
+`python Scripts/test_efficiency_core.py`.
+
+---
+
 ## 1. Fallos abiertos
 
 ### Datos incorrectos o perdidos
 
 | ID | Sev. | Estado | Dónde | Problema y arreglo |
 | --- | --- | --- | --- | --- |
-| N2 | 🟠 | [confirmado] | `SHTelemetry.lua` (`encode_number`) | Hace `error()` con NaN/inf y el `pcall(encode…)` descarta **el frame entero**: un único NaN congela la telemetría y se repite en cada tick. **Arreglo:** codificar NaN/inf como `null` (o descartar solo ese campo) y registrar el nombre del campo una sola vez. |
 | N3 | 🟠 | [a verificar] | `SHTelemetry_Extensions.lua` (`captureWheelData`) | La posición de la rueda se asume por índice (`wheels[1..4]` = FL, FR, RL, RR). Con ruedas gemelas, 6+ ruedas u otro orden, «trasera» puede ser una delantera; el grabador usa `wt[3]`/`wt[4]` como traseras para el patinaje y `wt[1..4]` para la carga por eje. **Arreglo:** calcular la posición con la coordenada local del nodo de la rueda respecto a `rootNode`. |
 | N4 | 🟠 | [a verificar] | `SHTelemetry.lua` (escritura al pipe) · `start.bat` | La escritura al pipe es síncrona: en Windows, hacer clic en la consola `cmd /k npm start` (QuickEdit) **pausa** Node; si deja de leer, el buffer del pipe se llena y `write` puede bloquear el hilo de FS25. El payload es grande por `vehicleComponents` (§3). **Arreglo:** quitar `vehicleComponents` o enviarlo a menor frecuencia, desactivar QuickEdit al lanzar y documentarlo. La GUI en modo local lee en un hilo propio y no tiene este problema. Prueba: pausar la consola 10 s con el juego en marcha. |
 | N8 | 🟡 | [confirmado] | `telemetry.js` (`_logSample`) · Lua (`mrLastLongSlip`) | `wheelSlipRL/RR` multiplica por 100 sin tope (con MR hay valores >1 en bloqueo y distorsionan `avg_slip`/`peak_slip`), y `mrLastLongSlip` se guarda con `math.abs`: se pierde el signo (patinaje frente a bloqueo de freno). **Arreglo:** acotar a 0–100 y enviar también el valor con signo. |
@@ -210,7 +240,7 @@ Normas de implementación:
 | Fase | Contenido | Esfuerzo |
 | --- | --- | --- |
 | 1. Verificar en FS25 | Cambios del Lua pendientes (Estado actual), campos nuevos, pipe local | bajo (jugar y comprobar) |
-| 2. Datos correctos | N2 → N8 → N3 (con FS25) | medio |
+| 2. Datos correctos | N8 → N3 (con FS25) | medio |
 | 3. Una sola verdad | D13, D14, D5, D3, D7 (contrato y umbrales únicos) | medio |
 | 4. Estabilidad en juego | N4, L1, L3 y los residuos del Lua (V3, V6, V7, L2) | bajo-medio |
 | 5. Backend (si se conserva) | B12f/N11 → N12 → N13 → N14 y los menores B12d/e/g | medio |
