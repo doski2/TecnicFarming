@@ -30,6 +30,8 @@ import telemetry_source as ts
 ROOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SESSIONS_DIR = os.path.join(ROOT_DIR, 'Data', 'sessions')
 CONFIG_PATH = os.path.join(ROOT_DIR, 'Data', 'efficiency_config.json')
+# Log de validación (eventos y resúmenes del mod); se ignora en git (`logs/`, `*.log`). TF_VALIDATION_LOG=0 lo desactiva.
+VALIDATION_LOG_DIR = None if os.environ.get('TF_VALIDATION_LOG') == '0' else os.path.join(ROOT_DIR, 'Data', 'logs')
 
 POLL_S = 0.25
 HISTORY_EVERY_S = 20.0
@@ -173,7 +175,7 @@ class LocalFeed(_HistoryThread):
 def build_feed(source, url, pipe):
     """auto/pipe: intenta ser el servidor de la pipe; http (o pipe ocupada en auto): usa el backend."""
     if source in ('auto', 'pipe'):
-        local = ts.LocalSource(ts.resolve_pipe_name(pipe), SESSIONS_DIR)
+        local = ts.LocalSource(ts.resolve_pipe_name(pipe), SESSIONS_DIR, VALIDATION_LOG_DIR)
         if local.open():
             return LocalFeed(local)
         if source == 'pipe':

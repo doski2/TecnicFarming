@@ -1,6 +1,7 @@
 # 📚 Documentación — TecnicFarming
 
-Índice central del proyecto. Cada guía tiene un propósito único: enlaza a la fuente canónica en lugar de duplicar tablas.
+Índice central del proyecto. Cada guía tiene un propósito único: enlaza a la fuente canónica en
+lugar de duplicar tablas.
 
 ## 🚀 Comenzar rápido
 
@@ -12,19 +13,19 @@
 
 ### Setup
 
-| Documento                                      | Contenido                                       |
-| ---------------------------------------------- | ----------------------------------------------- |
-| [INSTALACION.md](./Setup/INSTALACION.md)       | Instalación y primer arranque                   |
-| [GUIA_BACKEND.md](./Setup/GUIA_BACKEND.md)     | Backend Node.js (opcional) y su API             |
-| [PAYLOAD_TELEMETRIA.md](./Setup/PAYLOAD_TELEMETRIA.md) | Contrato del payload (HTTP y modo local)  |
-| [TESTING.md](./Setup/TESTING.md)               | Tests y simulador sin juego                     |
+| Documento                                              | Contenido                                       |
+| ------------------------------------------------------ | ----------------------------------------------- |
+| [INSTALACION.md](./Setup/INSTALACION.md)               | Instalación y primer arranque                   |
+| [GUIA_BACKEND.md](./Setup/GUIA_BACKEND.md)             | Backend Node.js (opcional) y su API             |
+| [PAYLOAD_TELEMETRIA.md](./Setup/PAYLOAD_TELEMETRIA.md) | Contrato del payload (HTTP y modo local)        |
+| [TESTING.md](./Setup/TESTING.md)                       | Tests y simulador sin juego                     |
 
 ### Datos y análisis
 
-| Documento                                                    | Contenido                                      |
-| ------------------------------------------------------------ | ---------------------------------------------- |
+| Documento                                                    | Contenido                                         |
+| ------------------------------------------------------------ | ------------------------------------------------- |
 | [GUIA_DATOS_TELEMETRIA.md](./GUIA_DATOS_TELEMETRIA.md)       | Campos del mod y del `.jsonl`, flujo de grabación |
-| [GUIA_RENDIMIENTO_COSECHA.md](./GUIA_RENDIMIENTO_COSECHA.md) | Guía de trabajo de campo y rendimiento         |
+| [GUIA_RENDIMIENTO_COSECHA.md](./GUIA_RENDIMIENTO_COSECHA.md) | Guía de trabajo de campo y rendimiento            |
 
 ### Desarrollo
 
@@ -46,7 +47,6 @@
 ## 🧪 Validar cambios
 
 ```bat
-run_tests.bat
 ```
 
 Detalle de suites y comandos: **[TESTING.md](./Setup/TESTING.md)**.

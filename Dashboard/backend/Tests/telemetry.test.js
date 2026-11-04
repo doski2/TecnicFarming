@@ -483,6 +483,15 @@ describe('isRecording y sessionSamples (B4/B8)', () => {
     assert.ok(Math.abs(svc2.getCurrentData().mrAvgDrivenWheelsSlip - 0.3) < 1e-9);
   });
 
+  test('slipPercent acota el patinaje a 0–100 y usa el valor absoluto', () => {
+    assert.strictEqual(TelemetryService.slipPercent(0.123), 12.3);
+    assert.strictEqual(TelemetryService.slipPercent(1.8), 100);   // rueda bloqueada con MR
+    assert.strictEqual(TelemetryService.slipPercent(-0.25), 25);
+    assert.strictEqual(TelemetryService.slipPercent(null), 0);
+    assert.strictEqual(TelemetryService.slipPercent(undefined), 0);
+    assert.strictEqual(TelemetryService.slipPercent(NaN), 0);
+  });
+
   test('isRecording también es verdadero en transporte (vacío o cargado)', () => {
     const svc = new TelemetryService(mockLogger);
     svc.isRealData = true;

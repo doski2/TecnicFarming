@@ -34,11 +34,6 @@ y visualizados en la GUI de eficiencia (`start_eficiencia.bat`).
 ## 📁 Estructura de archivos
 
 ```text
-SHTelemetry/
-├── modDesc.xml                    ← Manifiesto del mod
-├── SHTelemetry.lua               ← Lógica principal (Lua)
-├── SHTelemetry_Extensions.lua     ← Capturas extendidas (v2.2+)
-└── simhub.dds                     ← Icono del mod
 ```
 
 ## 🚀 Instalación
@@ -46,8 +41,6 @@ SHTelemetry/
 1. **Descarga el mod**
 
    ```text
-   Copiar o renombrar como `SHTelemetry.zip` en:
-   C:\Users\[Usuario]\Documents\My Games\FarmingSimulator2025\mods\
    ```
 
 2. **Inicia Farming Simulator 2025**
@@ -57,7 +50,6 @@ SHTelemetry/
 4. **Inicia la GUI** (crea la pipe y recibe los datos)
 
    ```bat
-   start_eficiencia.bat
    ```
 
    Alternativa con backend Node: `start.bat` (solo un programa puede tener la pipe).
@@ -67,13 +59,6 @@ SHTelemetry/
 ### Flujo de datos
 
 ```text
-Juego (FS25)
-    ↓ (Lua: SHTelemetry.lua + SHTelemetry_Extensions.lua)
-Named Pipe: \\.\pipe\SHTelemetry
-    ↓ (JSON línea por línea)
-GUI de escritorio (telemetry_source.py)  — o —  Backend Node.js (TelemetryService)
-    ↓
-Pantalla de eficiencia en vivo + grabación JSONL en Data/sessions
 ```
 
 ### Ciclo de captura
@@ -89,18 +74,6 @@ Pantalla de eficiencia en vivo + grabación JSONL en Data/sessions
 ### archivo: `modDesc.xml`
 
 ```xml
-<?xml version="1.0" encoding="utf-8" standalone="no" ?>
-<modDesc descVersion="92">
-    <author>wotever</author>
-    <version>1.0.0.0</version>
-    <title>
-        <en>SimHub Telemetry Interface</en>
-    </title>
-    <extraSourceFiles>
-        <sourceFile filename="SHTelemetry.lua"/>
-        <sourceFile filename="SHTelemetry_Extensions.lua"/>
-    </extraSourceFiles>
-</modDesc>
 ```
 
 **Variables importantes:**
@@ -115,20 +88,11 @@ Pantalla de eficiencia en vivo + grabación JSONL en Data/sessions
 **Paso 1:** Edita `SHTelemetry_Extensions.lua`
 
 ```lua
-function SHTelemetry:captureMyModData(vehicle, telemetry)
-    if vehicle.spec_mymod ~= nil then
-        local spec = vehicle.spec_mymod
-        telemetry.mymod_customValue = spec.customValue
-    end
-end
 ```
 
 **Paso 2:** Llámalo en `captureExtendedData()`
 
 ```lua
-pcall(function()
-    SHTelemetry:captureMyModData(vehicle, telemetry)
-end)
 ```
 
 **Paso 3:** Reinicia el juego
@@ -138,7 +102,6 @@ end)
 Desde la raíz del proyecto TecnicFarming:
 
 ```bat
-node Tests\mock_telemetry_provider.js
 ```
 
 Inicia un simulador que crea la Named Pipe y envía telemetría falsa. Luego arranca el backend con
@@ -149,20 +112,6 @@ Inicia un simulador que crea la Named Pipe y envía telemetría falsa. Luego arr
 Abre la consola del juego (F10) y ejecuta:
 
 ```lua
--- Ver especificaciones disponibles
-local vehicle = g_currentMission.controlledVehicle
-for specName, specData in pairs(vehicle) do
-    if string.match(tostring(specName), "^spec_") then
-        print(specName)
-    end
-end
-
--- Ver datos de MoreRealistic
-if vehicle.spec_moreRealistic then
-    for k, v in pairs(vehicle.spec_moreRealistic) do
-        print(k, "=", v)
-    end
-end
 ```
 
 ## 📚 Documentación
@@ -179,8 +128,14 @@ Documentación del proyecto TecnicFarming:
 ### "La telemetría no aparece en la GUI"
 
 1. ¿Está el mod activado en el gestor de mods?
-2. ¿Está abierta la GUI (`start_eficiencia.bat`) o el backend (`start.bat`)? Solo uno de los dos puede tener la pipe.
-3. ¿La barra superior de la GUI dice «FS25 en vivo»? Si dice «Esperando a FS25», espera ~10 s: el mod reintenta la conexión.
+2. ¿Está abierta la GUI (`start_eficiencia.bat`) o el backend (`start.bat`)? Solo uno de los dos
+
+   puede tener la pipe.
+
+3. ¿La barra superior de la GUI dice «FS25 en vivo»? Si dice «Esperando a FS25», espera ~10 s: el
+
+   mod reintenta la conexión.
+
 4. Verifica los logs en F10 (consola del juego) y, si usas el backend, en `Dashboard/backend/logs/`
 
 ### "spec_moreRealistic es nil"

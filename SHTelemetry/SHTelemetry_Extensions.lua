@@ -448,6 +448,7 @@ function SHTelemetry:captureWheelData(vehicle, telemetry)
 					-- Positivo = tracción hacia adelante, negativo = bloqueo de freno
 					if ph.mrLastLongSlip ~= nil then
 						wt.longSlip = math.abs(ph.mrLastLongSlip)
+						wt.longSlipSigned = ph.mrLastLongSlip -- con signo: + tracción, − bloqueo de freno
 					end
 
 					-- Slip lateral MR (derrape en curva)

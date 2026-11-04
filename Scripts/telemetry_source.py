@@ -124,7 +124,8 @@ class Normalizer:
         return {'position': w.get('position') or '?', 'motorized': bool(w.get('motorized')),
                 'torquePercent': w.get('torquePercent') or 0, 'slip': w.get('slip') or 0,
                 'speedMs': w.get('speedMs') or 0, 'contact': bool(w.get('contact')),
-                'tireLoadKN': keep('tireLoadKN'), 'longSlip': keep('longSlip'), 'latSlip': keep('latSlip'),
+                'tireLoadKN': keep('tireLoadKN'), 'longSlip': keep('longSlip'),
+                'longSlipSigned': keep('longSlipSigned'), 'latSlip': keep('latSlip'),
                 'groundType': w.get('groundType') or None, 'rrFx': keep('rrFx'), 'pressureFx': keep('pressureFx')}
 
     def payload(self):
@@ -282,7 +283,9 @@ class SessionRecorder:
     def build_sample(d, campo, now, kind='work'):
         wt = d.get('wheelTraction') or []
         kn = lambda i: _num((wt[i] or {}).get('tireLoadKN')) if i < len(wt) else 0.0
-        slip = lambda i: round(_num((wt[i] or {}).get('longSlip')) * 100, 1) if i < len(wt) else 0.0
+        # Porcentaje acotado a 0–100 (con la rueda bloqueada MR da |longSlip| > 1).
+        slip = lambda i: (round(min(abs(_num((wt[i] or {}).get('longSlip'))) * 100, 100.0), 1)
+                          if i < len(wt) else 0.0)
         front, total = kn(0) + kn(1), kn(0) + kn(1) + kn(2) + kn(3)
         return {
             'ts': int(now),
@@ -340,15 +343,244 @@ class SessionRecorder:
             return False
 
 
+# ── Log de validación ────────────────────────────────────────────────────────
+
+# Campos añadidos al mod; algunos faltan legítimamente (fieldId fuera de un campo, cargo* sin remolque),
+# por eso se informa de cuáles NO han llegado nunca, no de cuáles faltan en una muestra.
+NEW_FIELDS = ('speedLimit', 'fieldId', 'farmlandId', 'workWidth', 'fuelPricePerLiter', 'fuelUsageSetting',
+              'cargoMassT', 'cargoPct', 'cargoLiters', 'cargoCapacityL', 'mrAvgDrivenWheelsSlip')
+_CHANGE_FIELDS = ('isInVehicle', 'vehicleName', 'implementName', 'workType', 'implementLowered', 'fieldId',
+                  'farmlandId')
+
+LOG_HEADER = """\
+# Log de validación de TecnicFarming (lo escribe la GUI mientras escucha la pipe)
+# Qué mirar:
+#   NULL      el mod envió NaN/inf como null (N2). Lo esperado es que el valor anterior se conserve y la GUI no se congele.
+#   FRENADA   longSlipSigned negativo = bloqueo de freno (N8). Si nunca sale negativo, el signo no está llegando.
+#   INCOHER   longSlip no es |longSlipSigned|, o falta longSlipSigned (el .lua instalado en mods\\ es antiguo).
+#   ANOMALIA  rueda sin velocidad con el vehículo en marcha (speedMs, V2).
+#   CAMBIO    transiciones de vehículo/apero/campo/grabación (V1: con el apero subido y parado no debe grabar).
+#   MUESTRA   una línea cada 2 s con lo principal; RESUMEN cada 60 s con contadores y campos nuevos vistos/no vistos.
+"""
+
+
+def _f(v, nd=2):
+    return '-' if not isinstance(v, (int, float)) or isinstance(v, bool) else ('%.*f' % (nd, v))
+
+
+def _fl(vals, nd=2):
+    return '[' + ' '.join(_f(v, nd) for v in vals) + ']'
+
+
+class ValidationLog:
+    """
+    Escribe Data/logs/validacion_<fecha>.log con eventos y resúmenes para validar el mod en juego
+    sin tener que mirar el payload a mano. Nunca debe romper la telemetría: cualquier fallo lo desactiva.
+    """
+
+    SAMPLE_EVERY_S = 2.0
+    SUMMARY_EVERY_S = 60.0
+    KEEP_FILES = 20
+    RATE_LIMIT_S = 2.0
+
+    def __init__(self, log_dir, pipe_name='', clock=time.time):
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._f = None
+        self.path = None
+        self._prev = {}
+        self._last_evt = {}
+        self._last_sample = 0.0
+        self._last_summary = clock()
+        self._reset_stats()
+        self.seen = set()
+        self.wheel_seen = set()
+        self.wheels_n = 0
+        try:
+            os.makedirs(log_dir, exist_ok=True)
+            self._prune(log_dir)
+            self.path = os.path.join(log_dir, 'validacion_%s.log' % time.strftime('%Y-%m-%d_%H-%M-%S',
+                                                                                time.localtime(clock())))
+            self._f = open(self.path, 'a', encoding='utf-8')
+            self._f.write(LOG_HEADER)
+            self._w('INICIO', 'pipe=%s python=%s' % (pipe_name, sys.version.split()[0]))
+        except OSError:
+            self._f = None
+
+    # -- utilidades --
+    @classmethod
+    def _prune(cls, log_dir):
+        files = sorted(f for f in os.listdir(log_dir) if f.startswith('validacion_') and f.endswith('.log'))
+        for old in files[:max(0, len(files) - (cls.KEEP_FILES - 1))]:
+            try:
+                os.remove(os.path.join(log_dir, old))
+            except OSError:
+                pass
+
+    def _reset_stats(self):
+        self.msgs = 0
+        self.nulls = {}
+        self.signed_min = [None] * 4
+        self.signed_max = [None] * 4
+        self.abs_max = [0.0] * 4
+        self.neg_count = 0
+        self.mismatch = 0
+        self.no_signed = 0
+        self.speed_anom = 0
+        self.recorded = 0
+        self.t0 = self.clock()
+
+    def _w(self, kind, text, now=None):
+        if self._f is None:
+            return
+        now = self.clock() if now is None else now
+        ms = int((now % 1) * 1000)
+        self._f.write('%s.%03d  %-9s %s\n' % (time.strftime('%H:%M:%S', time.localtime(now)), ms, kind, text))
+        self._f.flush()
+
+    def _limited(self, key, now, every=None):
+        """True si ya pasó el intervalo mínimo desde el último evento de esa clase."""
+        if now - self._last_evt.get(key, -1e9) < (self.RATE_LIMIT_S if every is None else every):
+            return False
+        self._last_evt[key] = now
+        return True
+
+    @staticmethod
+    def _wheels(obj):
+        wt = obj.get('wheelTraction')
+        if isinstance(wt, dict):
+            wt = [wt.get(str(i)) for i in (1, 2, 3, 4)]
+        if not isinstance(wt, list):
+            return None
+        return [w if isinstance(w, dict) else {} for w in wt[:4]]
+
+    # -- eventos --
+    def connection(self, connected):
+        with self._lock:
+            self._w('CONEXION' if connected else 'DESCONEX', 'FS25 conectado' if connected else 'FS25 desconectado')
+            if not connected:
+                self._summary(self.clock())
+
+    def message(self, raw, payload, kind, recorded):
+        """raw = línea del mod tal cual; payload = estado fusionado; kind = work/transport/None."""
+        with self._lock:
+            if self._f is None:
+                return
+            now = self.clock()
+            self.msgs += 1
+            self.recorded += 1 if recorded else 0
+
+            for k, v in raw.items():
+                if v is None:
+                    self._count_null(k, now)
+                elif k in NEW_FIELDS:
+                    self.seen.add(k)
+            wheels = self._wheels(raw)
+            if wheels:
+                self._check_wheels(wheels, payload, now)
+
+            cur = dict((k, payload.get(k)) for k in _CHANGE_FIELDS)
+            cur['grabando'] = kind
+            for k, v in cur.items():
+                if k in self._prev and self._prev[k] != v:
+                    self._w('CAMBIO', '%s: %s → %s | v=%s km/h pedal=%s' % (
+                        k, self._prev[k], v, _f(payload.get('speed'), 1), _f(payload.get('accelerator'), 0)), now)
+                self._prev[k] = v
+
+            if now - self._last_sample >= self.SAMPLE_EVERY_S and payload.get('isInVehicle') is not False:
+                self._last_sample = now
+                self._sample(payload, kind, now)
+            if now - self._last_summary >= self.SUMMARY_EVERY_S:
+                self._summary(now)
+
+    def _count_null(self, key, now):
+        first = key not in self.nulls
+        self.nulls[key] = self.nulls.get(key, 0) + 1
+        if first:
+            self._w('NULL', '%s llegó como null (NaN/inf en el mod); se conserva el último valor válido' % key, now)
+
+    def _check_wheels(self, wheels, payload, now):
+        for i, w in enumerate(wheels):
+            for k, v in w.items():
+                if v is None:
+                    self._count_null('wheelTraction[%d].%s' % (i, k), now)
+            ls, sg = w.get('longSlip'), w.get('longSlipSigned')
+            if isinstance(sg, (int, float)) and not isinstance(sg, bool):
+                self.wheel_seen.add('longSlipSigned')
+                self.signed_min[i] = sg if self.signed_min[i] is None else min(self.signed_min[i], sg)
+                self.signed_max[i] = sg if self.signed_max[i] is None else max(self.signed_max[i], sg)
+                if isinstance(ls, (int, float)) and abs(abs(sg) - ls) > 1e-6:
+                    self.mismatch += 1
+                    if self._limited('mismatch', now, 10):
+                        self._w('INCOHER', 'rueda %d: longSlip=%s no es |longSlipSigned|=%s' % (i, _f(ls, 4), _f(abs(sg), 4)), now)
+                if sg < -0.05:
+                    self.neg_count += 1
+                    if self._limited('frenada', now):
+                        self._w('FRENADA', 'longSlipSigned negativo: %s | longSlip=%s | v=%s km/h' % (
+                            _fl([x.get('longSlipSigned') for x in wheels], 3),
+                            _fl([x.get('longSlip') for x in wheels], 3), _f(payload.get('speed'), 1)), now)
+            elif isinstance(ls, (int, float)) and not isinstance(ls, bool):
+                self.no_signed += 1
+                if self._limited('nosigned', now, 30):
+                    self._w('INCOHER', 'rueda %d trae longSlip pero no longSlipSigned (¿mods\\SHTelemetry.zip antiguo?)' % i, now)
+            if isinstance(ls, (int, float)) and not isinstance(ls, bool):
+                self.abs_max[i] = max(self.abs_max[i], ls)
+                if ls > 1 and self._limited('slip>1', now, 10):
+                    self._w('FRENADA', 'longSlip=%s > 1 en la rueda %d (rueda bloqueada; el .jsonl lo acota a 100 %%)' % (_f(ls, 3), i), now)
+        speed = abs(payload.get('speed') or 0)
+        spd = [w.get('speedMs') for w in wheels]
+        if speed > 5 and all(isinstance(s, (int, float)) and abs(s) < 0.01 for s in spd):
+            self.speed_anom += 1
+            if self._limited('speedms', now, 10):
+                self._w('ANOMALIA', 'speedMs=0 en las 4 ruedas con v=%s km/h' % _f(speed, 1), now)
+
+    def _sample(self, p, kind, now):
+        wt = p.get('wheelTraction') or []
+        absl = [(w or {}).get('longSlip') for w in wt]
+        sgn = [(w or {}).get('longSlipSigned') for w in wt]
+        spd = [(w or {}).get('speedMs') for w in wt]
+        self._w('MUESTRA', '%s | %s | v=%s km/h lim=%s pedal=%s%% carga=%s%% | graba=%s | campo=%s/%s ancho=%s | '
+                '|slip|=%s firmado=%s mr=%s | speedMs=%s | carga=%st (%s%%) gasoil=%s' % (
+                    p.get('vehicleName') or '?', p.get('workType'), _f(p.get('speed'), 1), _f(p.get('speedLimit'), 0),
+                    _f(p.get('accelerator'), 0), _f(p.get('motorLoad'), 0), kind or '-',
+                    p.get('fieldId'), p.get('farmlandId'), _f(p.get('workWidth'), 1),
+                    _fl(absl, 3), _fl(sgn, 3), _f(p.get('mrAvgDrivenWheelsSlip'), 3), _fl(spd, 1),
+                    _f(p.get('cargoMassT'), 1), _f(p.get('cargoPct'), 0), _f(p.get('fuelPricePerLiter'), 2)), now)
+
+    def _summary(self, now):
+        dt = max(now - self.t0, 1e-6)
+        self._w('RESUMEN', 'mensajes=%d (%.1f/s) grabadas=%d | nulls=%s' % (
+            self.msgs, self.msgs / dt, self.recorded, self.nulls or 'ninguno'), now)
+        self._w('RESUMEN', 'longSlipSigned min=%s max=%s | |longSlip| max=%s | negativos=%d incoherencias=%d sin_signed=%d '
+                'speedMs_0=%d' % (_fl(self.signed_min, 3), _fl(self.signed_max, 3), _fl(self.abs_max, 3), self.neg_count,
+                                 self.mismatch, self.no_signed, self.speed_anom), now)
+        self._w('RESUMEN', 'campos nuevos vistos=%s | NUNCA vistos=%s' % (
+            sorted(self.seen | self.wheel_seen) or '-',
+            sorted((set(NEW_FIELDS) | {'longSlipSigned'}) - self.seen - self.wheel_seen) or '-'), now)
+        self._last_summary = now
+        self._reset_stats()
+
+    def close(self):
+        with self._lock:
+            if self._f is None:
+                return
+            if self.msgs:
+                self._summary(self.clock())
+            self._w('FIN', 'GUI cerrada')
+            self._f.close()
+            self._f = None
+
+
 # ── Fuente local completa: pipe + normalización + grabación ──────────────────
 
 class LocalSource:
     """Lo que la GUI necesita de un 'feed': payload, stamp y error. Sin backend."""
 
-    def __init__(self, pipe_name, sessions_dir):
+    def __init__(self, pipe_name, sessions_dir, log_dir=None):
         self.pipe_name = pipe_name
         self.norm = Normalizer()
         self.recorder = SessionRecorder(sessions_dir)
+        self.vlog = ValidationLog(log_dir, pipe_name) if log_dir else None
         self.payload = None
         self.stamp = 0.0
         self.error = ''
@@ -366,8 +598,20 @@ class LocalSource:
 
     def stop(self):
         self.server.stop()
+        if self.vlog:
+            self.vlog.close()
+
+    def _vlog(self, fn, *args):
+        """El log de validación nunca debe romper la telemetría."""
+        if self.vlog:
+            try:
+                fn(*args)
+            except Exception:       # noqa: BLE001
+                self.vlog = None
 
     def _on_connection(self, connected):
+        if self.vlog:
+            self._vlog(self.vlog.connection, connected)
         self.norm.real_data = connected
         if not connected:
             self.norm.reset_connection()
@@ -380,7 +624,10 @@ class LocalSource:
 
     def _on_message(self, obj):
         p = self.norm.feed(obj)
-        self.recorder.log(p)
+        wrote = self.recorder.log(p)
+        if self.vlog:
+            kind = self.recorder.record_kind(p) if p.get('isRealData') else None
+            self._vlog(self.vlog.message, obj, p, kind, wrote)
         p['sessionSamples'] = self.recorder.samples
         p['isRecording'] = self.recorder.is_recording(p)
         self.payload, self.stamp = p, time.monotonic()

@@ -9,7 +9,10 @@ Marca cada punto para comprobar que todo está bien configurado.
 
 ## ✅ Mods de FS25
 
-- [ ] SHTelemetry activado (versión actual: envía `fieldId`, `workWidth`, `speedLimit`, `fuelPricePerLiter`, `cargo*`)
+- [ ] SHTelemetry activado (versión actual: envía `fieldId`, `workWidth`, `speedLimit`,
+
+  `fuelPricePerLiter`, `cargo*`)
+
 - [ ] MoreRealistic_FS25 activado
 - [ ] Partida cargada y dentro de un vehículo
 
@@ -19,10 +22,15 @@ Marca cada punto para comprobar que todo está bien configurado.
 - [ ] Arriba: «● FS25 en vivo · local» (o «· backend» si usas `start.bat`)
 - [ ] Vehículo, herramienta y tipo de trabajo aparecen en la barra superior
 - [ ] Las casillas muestran `auto`: campo, ancho, velocidad máxima y gasoil
-- [ ] Al trabajar con el apero bajado, el pie dice «● Grabando en campo N…» y crece el contador de muestras
+- [ ] Al trabajar con el apero bajado, el pie dice «● Grabando en campo N…» y crece el contador de
+
+  muestras
+
 - [ ] Al circular a 3 km/h o más sin trabajar, el pie dice «● Grabando transporte vacío/cargado…»
 - [ ] Al cargar un remolque, la barra superior pasa a «Transporte · cargado N %»
-- [ ] Aparecen archivos nuevos en `Data/sessions/` (`campo_N/` o `sin_campo/`, este último con `*_TRANSPORT.jsonl`)
+- [ ] Aparecen archivos nuevos en `Data/sessions/` (`campo_N/` o `sin_campo/`, este último con
+
+  `*_TRANSPORT.jsonl`)
 
 ## ✅ Backend (solo si lo usas)
 
@@ -35,7 +43,6 @@ Marca cada punto para comprobar que todo está bien configurado.
 ## ✅ Tests
 
 ```bat
-run_tests.bat
 ```
 
 - [ ] Backend (`npm test`) — 37 tests

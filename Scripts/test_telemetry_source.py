@@ -163,6 +163,13 @@ class TestRecorder(unittest.TestCase):
         self.assertEqual((s['frontAxleLoad'], s['frontAxleRatio']), (50.0, 0.5))
         self.assertEqual(s['gear'], 'D')
 
+    def test_patinaje_acotado_a_0_100(self):
+        n = ts.Normalizer()
+        n.real_data = True
+        p = n.feed(raw(wheelTraction=wheels(rl=1.8, rr=-0.25)))
+        s = ts.SessionRecorder.build_sample(p, 0, 100)
+        self.assertEqual((s['wheelSlipRL'], s['wheelSlipRR']), (100.0, 25.0))
+
     def test_sin_campo_va_a_sin_campo_con_campo_null(self):
         self.assertTrue(self.rec.log(self.p, now=100))
         self.assertIsNone(self.lines('sin_campo/' + os.listdir(os.path.join(self.dir, 'sin_campo'))[0])[0]['campo'])
@@ -307,6 +314,100 @@ class TestPipeServer(unittest.TestCase):
         self.assertTrue(self.wait(lambda: src.payload.get('isRealData') is False))
         self.assertIn('desconectado', src.error)
         self.assertTrue(os.path.isdir(os.path.join(d, 'campo_7')))
+
+
+class TestValidationLog(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.t = 1793460000.0
+        self.vl = ts.ValidationLog(self.dir, 'SHTelemetry', clock=lambda: self.t)
+        self.n = ts.Normalizer()
+        self.n.real_data = True
+
+    def feed(self, **kw):
+        o = raw(**kw)
+        p = self.n.feed(o)
+        self.vl.message(o, p, ts.SessionRecorder.record_kind(p), False)
+        return o
+
+    def text(self):
+        self.vl._f.flush()
+        with open(self.vl.path, encoding='utf-8') as f:
+            return f.read()
+
+    @staticmethod
+    def signed(rl=0.1, rr=0.2):
+        w = wheels(rl, rr)
+        for x in w:
+            x['longSlipSigned'] = x['longSlip']
+            x['speedMs'] = 1.1
+        return w
+
+    def test_crea_el_archivo_con_cabecera(self):
+        self.assertTrue(os.path.basename(self.vl.path).startswith('validacion_'))
+        self.assertIn('INICIO', self.text())
+        self.assertIn('Qué mirar', self.text())
+
+    def test_frenada_registra_signo_negativo(self):
+        w = self.signed()
+        w[2]['longSlipSigned'], w[2]['longSlip'] = -0.4, 0.4
+        w[3]['longSlipSigned'], w[3]['longSlip'] = -0.3, 0.3
+        self.feed(wheelTraction=w)
+        t = self.text()
+        self.assertIn('FRENADA', t)
+        self.assertEqual([l for l in t.splitlines() if not l.startswith('#') and 'INCOHER' in l], [])
+        self.assertEqual(self.vl.neg_count, 2)
+
+    def test_incoherencia_si_falta_el_signo_o_no_coincide(self):
+        self.feed(wheelTraction=wheels())                         # mod antiguo: sin longSlipSigned
+        self.assertTrue([l for l in self.text().splitlines() if not l.startswith('#') and 'INCOHER' in l])
+        self.assertGreaterEqual(self.vl.no_signed, 1)
+        w = self.signed()
+        w[2]['longSlip'] = 0.9                                    # |signed| = 0.1
+        self.feed(wheelTraction=w)
+        self.assertGreaterEqual(self.vl.mismatch, 1)
+
+    def test_null_se_registra_una_vez_por_campo(self):
+        self.feed(rpm=None)
+        self.feed(rpm=None)
+        self.assertEqual(self.vl.nulls, {'rpm': 2})
+        self.assertEqual(self.text().count('rpm llegó como null'), 1)
+
+    def test_anomalia_speedms_cero_en_marcha(self):
+        w = self.signed()
+        for x in w:
+            x['speedMs'] = 0
+        self.feed(speed=12.0, wheelTraction=w)
+        self.assertTrue([l for l in self.text().splitlines() if not l.startswith('#') and 'ANOMALIA' in l])
+
+    def test_cambio_de_grabacion_y_muestra_cada_2s(self):
+        self.feed(implementLowered=False, speed=0.0)
+        self.t += 2.5
+        self.feed(implementLowered=True, speed=4.0, fieldId=15)
+        t = self.text()
+        self.assertIn('CAMBIO', t)
+        self.assertIn('grabando: None → work', t)
+        self.assertGreaterEqual(t.count('MUESTRA'), 2)
+
+    def test_resumen_lista_campos_nunca_vistos_y_cierra(self):
+        self.feed(speedLimit=12.0, wheelTraction=self.signed())
+        self.vl.close()
+        with open(self.vl.path, encoding='utf-8') as f:
+            t = f.read()
+        self.assertIn('RESUMEN', t)
+        self.assertIn('NUNCA vistos', t)
+        self.assertIn('FIN', t)
+        self.vl.message(raw(), self.n.payload(), None, False)      # tras cerrar no escribe ni falla
+
+    def test_conserva_solo_los_ultimos_archivos(self):
+        for i in range(ts.ValidationLog.KEEP_FILES + 5):
+            open(os.path.join(self.dir, 'validacion_2020-01-%02d_00-00-00.log' % (i + 1)), 'w').close()
+        ts.ValidationLog(self.dir, clock=lambda: self.t).close()
+        n = len([f for f in os.listdir(self.dir) if f.startswith('validacion_')])
+        self.assertLessEqual(n, ts.ValidationLog.KEEP_FILES + 1)
+
+    def test_local_source_sin_log_dir_no_crea_log(self):
+        self.assertIsNone(ts.LocalSource('x', tempfile.mkdtemp()).vlog)
 
 
 if __name__ == '__main__':

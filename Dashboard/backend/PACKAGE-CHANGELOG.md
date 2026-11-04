@@ -11,9 +11,9 @@ Archivos relacionados:
 
 ---
 
-> **2026-10-31:** `socket.io` (y sus transitivas `engine.io`, `ws`, `socket.io-adapter`) se eliminó de las dependencias al retirar el
+> **2026-10-31:** `socket.io` (y sus transitivas `engine.io`, `ws`, `socket.io-adapter`) se eliminó
+> de las dependencias al retirar el
 > dashboard web. Las entradas de abajo que lo mencionan son historial y ya no se aplican.
-
 
 ## Estado actual
 
@@ -67,11 +67,6 @@ Archivos relacionados:
 ### Acciones aplicadas
 
 ```bat
-cd Dashboard\backend
-npm audit fix      # ws 8.21.0, engine.io 6.6.9, socket.io-adapter 2.5.8
-npm install        # Sincronizar lockfile con package.json
-npm audit          # 0 vulnerabilidades
-npm test           # 17 tests OK
 ```
 
 ### Compatibilidad verificada
@@ -106,18 +101,11 @@ npm test           # 17 tests OK
 ## Cómo repetir esta revisión
 
 ```bat
-cd Dashboard\backend
-node --version
-npm outdated
-npm audit
-npm test
 ```
 
 Si `npm audit` reporta vulnerabilidades con `fix available`:
 
 ```bat
-npm audit fix
-npm test
 ```
 
 Documentar aquí la fecha, paquetes cambiados y resultado de tests.
@@ -127,18 +115,6 @@ Documentar aquí la fecha, paquetes cambiados y resultado de tests.
 ## Plantilla para entradas futuras
 
 ```markdown
-## YYYY-MM-DD — Título breve
-
-### Cambios
-- paquete: versión_anterior → versión_nueva (motivo)
-
-### Verificación
-- [ ] npm audit — 0 vulnerabilidades
-- [ ] npm test — X/X OK
-- [ ] Arranque manual (`npm start`) — OK
-
-### Notas de compatibilidad
-- ...
 ```
 
 ---

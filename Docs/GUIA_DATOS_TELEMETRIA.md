@@ -1,7 +1,8 @@
 # Guía de Datos de Telemetría — TecnicFarming FS25
 
 > Referencia de todos los campos grabados en los archivos `.jsonl` de sesión.
-> Origen de datos: **SHTelemetry mod (Lua)** → **GUI de escritorio** (`Scripts/telemetry_source.py`) o **backend Node.js** → `Data/sessions/`
+> Origen de datos: **SHTelemetry mod (Lua)** → **GUI de escritorio** (`Scripts/telemetry_source.py`)
+> o **backend Node.js** → `Data/sessions/`
 
 ---
 
@@ -9,16 +10,22 @@
 
 La GUI (modo local) o el backend graban **1 muestra por segundo**, con el mismo formato:
 
-- **Trabajo en campo:** implemento bajado, tipo de trabajo reconocido y el vehículo a más de 0,3 km/h. Va a `campo_N/` (campo detectado por
+- **Trabajo en campo:** implemento bajado, tipo de trabajo reconocido y el vehículo a más de 0,3
+
+  km/h. Va a `campo_N/` (campo detectado por
   el mod) o a `sin_campo/`.
-- **Transporte:** sin trabajar y a 3 km/h o más (también con el apero subido). `workType` = `TRANSPORT`, siempre en `sin_campo/`.
+
+- **Transporte:** sin trabajar y a 3 km/h o más (también con el apero subido). `workType` =
+
+  `TRANSPORT`, siempre en `sin_campo/`.
 
 La ruta del archivo es:
 
 ```text
 ```
 
-Cada línea del archivo es un objeto JSON independiente (formato JSONL). La GUI las agrega por velocidad
+Cada línea del archivo es un objeto JSON independiente (formato JSONL). La GUI las agrega por
+velocidad
 (`Scripts/efficiency_core.py`, `load_history`) para calcular la velocidad y el pedal recomendados.
 
 ---
@@ -30,7 +37,7 @@ Cada línea del archivo es un objeto JSON independiente (formato JSONL). La GUI 
 | Campo           | Tipo   | Ejemplo                        | Descripción                                                  |
 | --------------- | ------ | ------------------------------ | ------------------------------------------------------------ |
 | `ts`            | entero | `1775928392`                   | Timestamp Unix en segundos (hora del servidor, no del juego) |
-| `campo`         | entero | `13`                           | Número de campo detectado por el mod (o `null` si no hay)                 |
+| `campo`         | entero | `13`                           | Número de campo detectado por el mod (o `null` si no hay)    |
 | `tractorId`     | string | `"MR Massey Ferguson MF 8570"` | Nombre completo del vehículo activo (vehicle:getFullName())  |
 | `workType`      | string | `"HARVESTER"`                  | Tipo de trabajo detectado según las specs del implemento     |
 | `implementName` | string | `"MR Capello Diamant 8"`       | Nombre del primer implemento acoplado                        |
@@ -175,20 +182,22 @@ pendiente y la dinámica del terreno, **no** una variación de masa real del veh
 
 ## Campos de contexto añadidos (2026-10-31)
 
-Los envía `SHTelemetry_Extensions.lua` (`captureContextData`) y `SHTelemetry.lua` (`speedLimit`). Todos van con `pcall`: si el juego no
+Los envía `SHTelemetry_Extensions.lua` (`captureContextData`) y `SHTelemetry.lua` (`speedLimit`).
+Todos van con `pcall`: si el juego no
 los ofrece llegan a 0.
 
-| Campo               | Unidad | Qué es                                                                                              |
-| ------------------- | ------ | --------------------------------------------------------------------------------------------------- |
+| Campo               | Unidad | Qué es                                                                                                            |
+| ------------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
 | `speedLimit`        | km/h   | Límite efectivo de velocidad (vehículo + herramientas; con MR también el recorte de cosechadoras). 0 = sin límite |
-| `fieldId`           | —      | Número de campo bajo el vehículo (`farmland.field:getId()`); 0 si no hay campo                       |
-| `farmlandId`        | —      | Parcela bajo el vehículo                                                                             |
-| `workWidth`         | m      | Ancho de trabajo de las herramientas enganchadas (marcas de IA y áreas de trabajo)                   |
-| `fuelPricePerLiter` | €/L    | Precio del gasoil que cobra el juego                                                                 |
-| `fuelUsageSetting`  | 1-3    | Ajuste de consumo de la partida (en MR: 1 = ×0,5, 2 = real, 3 = ×2,5)                                |
-| `cargoMassT`        | t      | Masa transportada (todo lo que no es combustible, en el vehículo y sus remolques)                    |
-| `cargoPct`          | %      | Ocupación de la capacidad de carga                                                                   |
-| `cargoLiters`       | L      | Litros transportados                                                                                 |
-| `cargoCapacityL`    | L      | Capacidad de carga total                                                                             |
+| `fieldId`           | —      | Número de campo bajo el vehículo (`farmland.field:getId()`); 0 si no hay campo                                    |
+| `farmlandId`        | —      | Parcela bajo el vehículo                                                                                          |
+| `workWidth`         | m      | Ancho de trabajo de las herramientas enganchadas (marcas de IA y áreas de trabajo)                                |
+| `fuelPricePerLiter` | €/L    | Precio del gasoil que cobra el juego                                                                              |
+| `fuelUsageSetting`  | 1-3    | Ajuste de consumo de la partida (en MR: 1 = ×0,5, 2 = real, 3 = ×2,5)                                             |
+| `cargoMassT`        | t      | Masa transportada (todo lo que no es combustible, en el vehículo y sus remolques)                                 |
+| `cargoPct`          | %      | Ocupación de la capacidad de carga                                                                                |
+| `cargoLiters`       | L      | Litros transportados                                                                                              |
+| `cargoCapacityL`    | L      | Capacidad de carga total                                                                                          |
 
-Las muestras `.jsonl` incluyen además `cargoMassT`, `cargoPct` y `speedLimit`. «Cargado» = ≥ 10 % de la capacidad o ≥ 1 t.
+Las muestras `.jsonl` incluyen además `cargoMassT`, `cargoPct` y `speedLimit`. «Cargado» = ≥ 10 % de
+la capacidad o ≥ 1 t.

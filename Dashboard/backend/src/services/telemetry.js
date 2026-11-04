@@ -406,9 +406,10 @@ export default class TelemetryService {
             contact:      !!(w && w.contact),
             tireLoadKN:   (w && w.tireLoadKN  != null) ? w.tireLoadKN  : null,
             longSlip:     (w && w.longSlip    != null) ? w.longSlip    : null,
+            longSlipSigned: (w && w.longSlipSigned != null) ? w.longSlipSigned : null,
             latSlip:      (w && w.latSlip     != null) ? w.latSlip     : null,
             groundType:   (w && w.groundType)  || null,
-            rrFx:         (w && w.rrFx        != null) ? w.rrFx        : null,
+            rrFx:         (w && w.rrFx       != null) ? w.rrFx        : null,
             pressureFx:   (w && w.pressureFx  != null) ? w.pressureFx  : null
           };
         });
@@ -497,8 +498,8 @@ export default class TelemetryService {
       fuelUsage:      +(data.consumption || 0).toFixed(2),
       speed:          +(Math.abs(data.speed || 0)).toFixed(2),
       gear:           data.gear          || 'N',
-      wheelSlipRL:    +((((wt[2]?.longSlip) || 0) * 100).toFixed(1)),
-      wheelSlipRR:    +((((wt[3]?.longSlip) || 0) * 100).toFixed(1)),
+      wheelSlipRL:    TelemetryService.slipPercent(wt[2]?.longSlip),
+      wheelSlipRR:    TelemetryService.slipPercent(wt[3]?.longSlip),
       pitch:          +(data.pitch        || 0).toFixed(2),
       roll:           +(data.roll         || 0).toFixed(2),
       totalMassT:     totalKN > 0 ? +(totalKN / 9.81).toFixed(2) : (data.totalMassT || 0),
@@ -555,6 +556,13 @@ export default class TelemetryService {
         pressureFx: w.pressureFx ?? null
       };
     });
+  }
+
+  /** longSlip (fracción, puede superar 1 con la rueda bloqueada) → porcentaje acotado a 0–100. */
+  static slipPercent(longSlip) {
+    const v = Math.abs(Number(longSlip));
+    if (!Number.isFinite(v)) return 0;
+    return +Math.min(v * 100, 100).toFixed(1);
   }
 
   /** Media de longSlip en ruedas motrices traseras (0–1). */

@@ -1,8 +1,11 @@
 # Tracción Ruedas — Documentación Técnica
 
-Telemetría por rueda en tiempo real: estado individual de cada una de las 4 ruedas del vehículo (carga de tracción, deslizamiento
-longitudinal y lateral, tipo de suelo y carga vertical). El panel web que lo mostraba se retiró el 2026-10-31; los datos siguen
-llegando en `wheelTraction[]` y se usan en la GUI (patinaje) y en la grabación (`wheelSlipRL/RR`, carga por eje).
+Telemetría por rueda en tiempo real: estado individual de cada una de las 4 ruedas del vehículo
+(carga de tracción, deslizamiento
+longitudinal y lateral, tipo de suelo y carga vertical). El panel web que lo mostraba se retiró el
+2026-10-31; los datos siguen
+llegando en `wheelTraction[]` y se usan en la GUI (patinaje) y en la grabación (`wheelSlipRL/RR`,
+carga por eje).
 
 ---
 
@@ -14,7 +17,7 @@ llegando en `wheelTraction[]` y se usan en la GUI (patinaje) y en la grabación 
 | Archivo                                                 | Rol                                                                                 |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `SHTelemetry/SHTelemetry_Extensions.lua`                | Captura datos de rueda desde el SDK de FS25 y los campos `mrLast*` de MoreRealistic |
-| `Dashboard/backend/src/services/telemetry.js`           | Parsea el JSON recibido por la pipe y lo expone por HTTP                       |
+| `Dashboard/backend/src/services/telemetry.js`           | Parsea el JSON recibido por la pipe y lo expone por HTTP                            |
 
 ---
 
