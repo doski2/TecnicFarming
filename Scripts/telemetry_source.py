@@ -26,7 +26,9 @@ DEFAULT_PIPE = 'SHTelemetry'
 RECORDABLE_WORK_TYPES = {'HARVESTER', 'SOWER', 'CULTIVATOR', 'PLOW', 'MOWER', 'BALER',
                          'SPRAYER', 'FERTILIZER', 'FIELDWORK'}
 RECORD_EVERY_S = 1.0
-MIN_RECORD_SPEED = 0.3
+# Histéresis del trabajo en campo (N17): empieza a >= START y solo para por debajo de STOP.
+WORK_START_SPEED = 0.5
+WORK_STOP_SPEED = 0.2
 TRANSPORT_MIN_SPEED = 3.0     # transporte (vacío o cargado): maniobras y paradas no aportan
 
 # Campos que dependen de estar dentro del vehículo (se limpian al bajarse)
@@ -256,6 +258,7 @@ class SessionRecorder:
         self.samples = 0
         self._last = 0.0
         self.error = ''
+        self.kind = None         # lo que se grababa en la muestra anterior (histéresis de record_kind)
 
     def set_campo(self, campo):
         """Un campo nuevo abre archivo nuevo en la siguiente muestra."""
@@ -264,20 +267,22 @@ class SessionRecorder:
         self.samples = 0
 
     @staticmethod
-    def record_kind(d):
-        """'work' (apero bajado y en movimiento), 'transport' (desplazamiento sin trabajar) o None."""
+    def record_kind(d, prev=None):
+        """'work' (apero bajado y en movimiento), 'transport' (desplazamiento sin trabajar) o None.
+        `prev` = lo grabado en la muestra anterior: con 'work' se aplica el umbral de parada (histéresis)."""
         if d.get('isInVehicle') is False:
             return None
         speed = abs(_num(d.get('speed')))
-        if d.get('workType') in RECORDABLE_WORK_TYPES and d.get('implementLowered') and speed >= MIN_RECORD_SPEED:
+        if d.get('workType') in RECORDABLE_WORK_TYPES and d.get('implementLowered') \
+                and speed >= (WORK_STOP_SPEED if prev == 'work' else WORK_START_SPEED):
             return 'work'
         if not d.get('implementLowered') and speed >= TRANSPORT_MIN_SPEED:
             return 'transport'
         return None
 
     @staticmethod
-    def is_recording(d):
-        return bool(d.get('isRealData') and d.get('telemetrySource') != 'mock' and SessionRecorder.record_kind(d))
+    def is_recording(d, prev=None):
+        return bool(d.get('isRealData') and d.get('telemetrySource') != 'mock' and SessionRecorder.record_kind(d, prev))
 
     @staticmethod
     def build_sample(d, campo, now, kind='work'):
@@ -317,7 +322,8 @@ class SessionRecorder:
     def log(self, d, now=None):
         """Graba la muestra si procede. Devuelve True si escribió."""
         now = time.time() if now is None else now
-        kind = self.record_kind(d) if (d.get('isRealData') and d.get('telemetrySource') != 'mock') else None
+        kind = self.record_kind(d, self.kind) if (d.get('isRealData') and d.get('telemetrySource') != 'mock') else None
+        self.kind = kind
         if not kind or now - self._last < RECORD_EVERY_S:
             return False
         self._last = now
@@ -615,6 +621,7 @@ class LocalSource:
         self.norm.real_data = connected
         if not connected:
             self.norm.reset_connection()
+            self.recorder.kind = None
             self.error = 'Juego desconectado — esperando a FS25…'
             p = self.norm.payload()
             p['isRealData'] = False
@@ -626,8 +633,7 @@ class LocalSource:
         p = self.norm.feed(obj)
         wrote = self.recorder.log(p)
         if self.vlog:
-            kind = self.recorder.record_kind(p) if p.get('isRealData') else None
-            self._vlog(self.vlog.message, obj, p, kind, wrote)
+            self._vlog(self.vlog.message, obj, p, self.recorder.kind, wrote)
         p['sessionSamples'] = self.recorder.samples
-        p['isRecording'] = self.recorder.is_recording(p)
+        p['isRecording'] = self.recorder.is_recording(p, self.recorder.kind)
         self.payload, self.stamp = p, time.monotonic()

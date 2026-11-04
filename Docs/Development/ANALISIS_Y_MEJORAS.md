@@ -1,8 +1,8 @@
 # Análisis del proyecto: pendientes, duplicados y mejoras
 
 Análisis original: 2026-10-20 (`d2ee0a7`) · revisiones 2026-10-22 (`fe04116`), 2026-10-31
-(`8a214da`) y **2026-11-04 (`511ad95` + cambios sin commitear; incluye la sesión de validación del
-2026-11-03)**.
+(`8a214da`) y **2026-11-04 (`511ad95` + cambios sin commitear; incluye las sesiones de validación del
+2026-11-03 y 2026-11-04)**.
 
 **Este documento solo contiene lo que sigue abierto.** El 2026-10-31 se eliminó todo lo ya
 corregido, se fusionaron las entradas repetidas
@@ -31,6 +31,11 @@ en el código o con tests ·
 
 - Limpieza, higiene de `.gitignore`/`.env.example`, acceso solo local; §5 conserva solo lo
   pendiente.
+
+- **N17 y N18 (2026-11-04):** la grabación de trabajo usa histéresis (empieza a ≥ 0,5 km/h y para por
+  debajo de 0,2 km/h; `recordKind(data, prev)` en el backend y `SessionRecorder.record_kind(d, prev)` +
+  `SessionRecorder.kind` en la GUI) y `slip_percent` devuelve 0 por debajo de 1 km/h. Con tests. Falta
+  comprobar en FS25 que ya no hay parpadeo (el log debe mostrar pocos `CAMBIO grabando`).
 
 - **Campo automático** (antes §7.1): el mod envía `fieldId`/`farmlandId`, el backend y la GUI lo
   usan cuando no hay campo elegido a mano.
@@ -64,7 +69,7 @@ D9, D10 y D15. **El backend se conserva** como alternativa a la GUI en modo loca
   reglas de MR verificadas en la memoria
   del proyecto (`mr-formulas-eficiencia`), vigentes en MR 0.26.10.30.
 
-**Tests (2026-11-04):** backend 39/39, Python: 117 (eficiencia) y 38 (fuente local y grabador) — 194
+**Tests (2026-11-04):** backend 41/41, Python: 118 (eficiencia) y 40 (fuente local y grabador) — 199
 en total con `run_tests.bat`.
 
 **Pendiente de verificar con FS25 real** (no hay intérprete de Lua en el equipo; solo se comprobó el
@@ -126,9 +131,16 @@ modo local. El zip de `mods\` coincidía en tamaño y fecha con los Lua del repo
 - **No probado:** transporte cargado/vacío (`recordKind`, `cargoMassT`), bajarse del vehículo, pacas
   sobre remolque.
 
-**Hallazgos nuevos:** N17 y N18 (§1) y dos dudas de diseño: `cargoPct` en cosechadoras cuenta su propio
+**Hallazgos nuevos:** N17 y N18 (ya resueltos el 2026-11-04) y dos dudas de diseño (N19 y N20 en §1): `cargoPct` en cosechadoras cuenta su propio
 depósito de grano (39 % → 65 %): decidir si es lo deseado o si hay que separarlo de «carga de remolque»;
 y `fuelPricePerLiter` = 2,70: contrastar con el precio que muestra el juego.
+
+**Segunda sesión (2026-11-04, `Data/logs/validacion_2026-11-04_14-29-48.log`):** ~9 min con la misma
+cosechadora MF 8570 en el campo 15; 1470 mensajes (28,9/s) y 42 muestras grabadas. Confirma lo ya validado
+(campos nuevos, `INCOHER` = 0, `sin_signed` = 0, `speedMs_0` = 0, conexión y desconexión limpias) y **no cierra
+nada nuevo**: `nulls=ninguno` (N2), `negativos=0` (N8, patinaje máximo 0,83 sin frenada fuerte) y solo se
+usó la cosechadora (V1 con tractor, transporte y bajarse siguen sin probarse). Sí **confirmó N17**: 24 cambios
+`work` ↔ `None` con v = ±0,2–0,4 km/h, algunos separados por menos de 70 ms; arreglado el mismo día (ver «Hecho»).
 
 **Para la próxima sesión de juego (5-10 min):** tractor con remolque y apero subido en marcha; frenada
 fuerte (N8); un remolque cargado y otro vacío; bajarse y volver a subir; si es posible forzar un NaN (N2).
@@ -145,9 +157,9 @@ equipo): solo está revisado a mano.
 
 **Log de validación (2026-10-31):** la GUI en modo local escribe `Data/logs/validacion_<fecha>.log` (`ValidationLog` en `Scripts/telemetry_source.py`; ignorado en git; se conservan 20; `TF_VALIDATION_LOG=0` lo desactiva). Registra, a partir de la línea cruda del mod: `NULL` (NaN/inf, N2), `FRENADA` (`longSlipSigned` negativo o `longSlip` > 1, N8), `INCOHER` (falta `longSlipSigned` o no coincide con `longSlip`, p. ej. zip antiguo en `mods\`), `ANOMALIA` (`speedMs` = 0 en marcha, V2), `CAMBIO` (vehículo, apero, campo y estado de grabación, V1), una `MUESTRA` cada 2 s y un `RESUMEN` cada 60 s con los campos nuevos vistos y los que no han llegado nunca. **Úsalo para cerrar la fase 1:** juega con la GUI abierta y revisa el log.
 
-**Siguiente paso (actualizado 2026-11-03):** primero **N17** (histéresis de grabación, con tests en
-backend y GUI) y **N18**; resolver las dudas **N19** y **N20**; después repetir una sesión corta de juego para N2, N8, V1 y transporte (ver
-«Sesión de validación en FS25») y, con FS25, N3 (posición de ruedas).
+**Siguiente paso (actualizado 2026-11-04):** N17 y N18 están hechos; queda **repetir una sesión corta de juego** con tractor y
+remolque (N2, N8, V1, transporte, N19 y N20; ver «Sesión de validación en FS25») y, con FS25, N3 (posición de
+ruedas). Después, la fase 3 (una sola verdad: D13 primero).
 
 **Comandos útiles:** `run_tests.bat` (suite completa), `cd Dashboard/backend && npm test`, `python
 Scripts/test_telemetry_source.py`,
@@ -163,8 +175,6 @@ Scripts/test_telemetry_source.py`,
 | --- | ---- | ------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | N3  | 🟠   | [a verificar] | `SHTelemetry_Extensions.lua` (`captureWheelData`)   | La posición de la rueda se asume por índice (`wheels[1..4]` = FL, FR, RL, RR). Con ruedas gemelas, 6+ ruedas u otro orden, «trasera» puede ser una delantera; el grabador usa `wt[3]`/`wt[4]` como traseras para el patinaje y `wt[1..4]` para la carga por eje. **Arreglo:** calcular la posición con la coordenada local del nodo de la rueda respecto a `rootNode`.                                                                                                                                            |
 | N4  | 🟠   | [a verificar] | `SHTelemetry.lua` (escritura al pipe) · `start.bat` | La escritura al pipe es síncrona: en Windows, hacer clic en la consola `cmd /k npm start` (QuickEdit) **pausa** Node; si deja de leer, el buffer del pipe se llena y `write` puede bloquear el hilo de FS25. El payload es grande por `vehicleComponents` (§3). **Arreglo:** quitar `vehicleComponents` o enviarlo a menor frecuencia, desactivar QuickEdit al lanzar y documentarlo. La GUI en modo local lee en un hilo propio y no tiene este problema. Prueba: pausar la consola 10 s con el juego en marcha. |
-| N17 | 🟠   | [confirmado]  | `telemetry.js` (`speed >= 0.3`) · `telemetry_source.py` (`MIN_RECORD_SPEED`) | **La grabación parpadea en el umbral de 0,3 km/h** (log del 2026-11-03): ~40 transiciones `work` ↔ `None` con la cosechadora casi parada (v = ±0,2–0,4 km/h), algunas separadas por 70 ms; cada parpadeo corta o crea tramos. **Arreglo:** histéresis (empezar a grabar a ≥0,5 km/h y parar a <0,2 km/h) o esperar 2–3 s antes de cambiar de estado, en el backend y en la GUI, con tests. |
-| N18 | 🟡   | [confirmado]  | `efficiency_gui.py` · `efficiency_core.py` (patinaje en vivo) | Con el vehículo **parado** MR da `longSlip` de 0,2–0,3 (y picos de 1,000 transitorios a velocidad casi nula). No contamina el `.jsonl` (la grabación exige velocidad) pero la GUI en vivo lo mostraría. **Arreglo:** ignorar el patinaje por debajo de ~1 km/h. |
 | N19 | 🟡   | [decisión]    | `SHTelemetry.lua` (`cargoPct`, `cargoMassT`) | En cosechadoras `cargoPct` cuenta su propio depósito de grano (39 % → 65 % en la sesión del 2026-11-03). Decidir si es lo deseado o si hay que separar «carga propia» de «carga de remolque». |
 | N20 | 🟡   | [a verificar] | `SHTelemetry.lua` (`fuelPricePerLiter`) | Llegó 2,70 en la sesión del 2026-11-03: contrastarlo con el precio del gasoil que muestra el juego. |
 
@@ -376,8 +386,8 @@ Las sembradoras fijan
 
 | Fase                        | Contenido                                                             | Esfuerzo                 |
 | --------------------------- | --------------------------------------------------------------------- | ------------------------ |
-| 1. Verificar en FS25        | N2, N8, V1 con apero subido en marcha, transporte cargado/vacío, bajarse del vehículo; N19 y N20; limpiar `.env` | bajo (jugar y comprobar) |
-| 2. Datos correctos          | N17 → N18 → N3 (este último con FS25)                                 | medio                    |
+| 1. Verificar en FS25        | N17 (ya sin parpadeo), N2, N8, V1 con apero subido en marcha, transporte cargado/vacío, bajarse del vehículo; N19 y N20; limpiar `.env` | bajo (jugar y comprobar) |
+| 2. Datos correctos          | N3 (con FS25)                                                         | medio                    |
 | 3. Una sola verdad          | D13, D14, D5, D3, D7 (contrato y umbrales únicos)                     | medio                    |
 | 4. Estabilidad en juego     | N4, L1, L3 y los residuos del Lua (V3, V6, V7, L2)                    | bajo-medio               |
 | 5. Backend (si se conserva) | B12f/N11 → N12 → N13 → N14 y los menores B12d/e/g                     | medio                    |

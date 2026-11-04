@@ -115,6 +115,12 @@ class TestFuelAndArea(unittest.TestCase):
         self.assertAlmostEqual(ec.slip_percent({'wheelTraction': wt}), 15.0)
         self.assertEqual(ec.slip_percent({}), 0.0)
 
+    def test_slip_percent_ignora_el_ruido_con_el_vehiculo_parado(self):       # N18
+        self.assertEqual(ec.slip_percent({'mrAvgDrivenWheelsSlip': 0.25, 'speed': 0.0}), 0.0)
+        self.assertEqual(ec.slip_percent({'mrAvgDrivenWheelsSlip': 0.25, 'speed': -0.9}), 0.0)
+        self.assertEqual(ec.slip_percent({'mrAvgDrivenWheelsSlip': 0.25, 'speed': 1.0}), 25.0)
+        self.assertEqual(ec.slip_percent({'mrAvgDrivenWheelsSlip': 0.25, 'speed': -2.0}), 25.0)
+
     def test_is_working(self):
         self.assertTrue(ec.is_working(payload()))
         self.assertFalse(ec.is_working(payload(implementLowered=False)))

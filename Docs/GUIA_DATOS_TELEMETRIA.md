@@ -10,9 +10,9 @@
 
 La GUI (modo local) o el backend graban **1 muestra por segundo**, con el mismo formato:
 
-- **Trabajo en campo:** implemento bajado, tipo de trabajo reconocido y el vehículo a más de 0,3
-
-  km/h. Va a `campo_N/` (campo detectado por
+- **Trabajo en campo:** implemento bajado, tipo de trabajo reconocido y el vehículo en
+  movimiento (empieza a grabar a ≥ 0,5 km/h y no para hasta bajar de 0,2 km/h, para que una máquina casi
+  parada no corte la grabación). Va a `campo_N/` (campo detectado por
   el mod) o a `sin_campo/`.
 
 - **Transporte:** sin trabajar y a 3 km/h o más (también con el apero subido). `workType` =

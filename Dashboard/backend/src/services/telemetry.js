@@ -16,13 +16,22 @@ export const RECORDABLE_WORK_TYPES = new Set([
 export const TRANSPORT_MIN_SPEED_KMH = 3;
 
 /**
+ * Histéresis del trabajo en campo (N17): empieza a grabar a >= WORK_START_SPEED_KMH y solo para por debajo
+ * de WORK_STOP_SPEED_KMH. Con un único umbral, una máquina casi parada (v = ±0,2–0,4 km/h) cortaba y creaba
+ * tramos varias veces por segundo.
+ */
+export const WORK_START_SPEED_KMH = 0.5;
+export const WORK_STOP_SPEED_KMH = 0.2;
+
+/**
  * Qué se graba ahora (única fuente de verdad): 'work' = trabajo en campo (apero bajado y en movimiento),
  * 'transport' = desplazamiento sin trabajar (cualquier vehículo con el apero subido o remolque), o null.
+ * `prev` es lo que se grababa en la muestra anterior ('work' activa la histéresis); sin él se aplica el umbral de inicio.
  */
-export function recordKind(data) {
+export function recordKind(data, prev = null) {
   if (data.isInVehicle === false) return null;
   const speed = Math.abs(data.speed || 0);
-  if (RECORDABLE_WORK_TYPES.has(data.workType) && data.implementLowered && speed >= 0.3) return 'work';
+  if (RECORDABLE_WORK_TYPES.has(data.workType) && data.implementLowered && speed >= (prev === 'work' ? WORK_STOP_SPEED_KMH : WORK_START_SPEED_KMH)) return 'work';
   if (!data.implementLowered && speed >= TRANSPORT_MIN_SPEED_KMH) return 'transport';
   return null;
 }
@@ -63,6 +72,7 @@ export default class TelemetryService {
     this._activeCampo = -1;   // campo forzado a mano (-1 = automático: el detectado por el mod por la posición)
     this._sessionSamples = 0; // muestras grabadas en el archivo de sesión activo
     this._massEma = null;     // EMA de totalMassT — filtra oscilaciones dinámicas de carga de rueda
+    this._recKind = null;     // lo que se grababa en la muestra anterior (histéresis de recordKind)
     this._emitInterval = null;
     this._pipeListening = false;
     this._pipeRetryCount = 0;
@@ -184,6 +194,7 @@ export default class TelemetryService {
           this.isRealData = false;
           this.currentData.telemetrySource = '';
           this._massEma = null; // resetear EMA al desconectar (puede ser otro vehículo)
+          this._recKind = null;
         });
 
         socket.on('error', (err) => {
@@ -436,14 +447,15 @@ export default class TelemetryService {
    */
   /** Única fuente de verdad de "grabando": misma condición que _logSample + datos reales. */
   _isRecording(data) {
-    return !!(this.isRealData && data.telemetrySource !== 'mock' && recordKind(data));
+    return !!(this.isRealData && data.telemetrySource !== 'mock' && recordKind(data, this._recKind));
   }
 
   _logSample(data) {
-    // Trabajo: implemento bajado Y vehículo en movimiento (> 0.3 km/h). No filtramos por implementWorking:
+    // Trabajo: implemento bajado Y vehículo en movimiento (histéresis 0,5 / 0,2 km/h, ver recordKind). No filtramos por implementWorking:
     // la detección Lua puede ser conservadora (spec_cutter.isWorking es false en cabeceras o al inicio del pase).
     // Transporte: sin trabajar y a más de TRANSPORT_MIN_SPEED_KMH; se guarda aparte del campo (sin_campo).
-    const kind = recordKind(data);
+    const kind = recordKind(data, this._recKind);
+    this._recKind = kind;
     if (!kind) return;
 
     const now = Date.now();

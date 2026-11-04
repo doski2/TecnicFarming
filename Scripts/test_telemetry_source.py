@@ -212,6 +212,26 @@ class TestRecorder(unittest.TestCase):
         self.assertEqual((s['workType'], s['campo'], s['speed']), ('TRANSPORT', None, 22.0))
         self.assertEqual((s['cargoMassT'], s['cargoPct'], s['speedLimit']), (18.5, 82.3, 40.0))
 
+    def test_histeresis_del_trabajo_n17(self):
+        k = ts.SessionRecorder.record_kind
+        self.assertIsNone(k(raw(speed=0.4)))                                        # no empieza por debajo de 0,5
+        self.assertEqual(k(raw(speed=0.5)), 'work')
+        for v in (0.4, -0.3, 0.2, -0.2, 0.3):                                       # ya grabando: aguanta el vaivén
+            self.assertEqual(k(raw(speed=v), 'work'), 'work', v)
+        self.assertIsNone(k(raw(speed=0.1), 'work'))
+        self.assertIsNone(k(raw(speed=0.3), 'transport'))                           # solo se hereda del trabajo
+
+    def test_sin_parpadeo_con_la_maquina_casi_parada_n17(self):
+        n = ts.Normalizer()
+        n.real_data = True
+        kinds = []
+        for v in (0.6, 0.4, -0.3, 0.3, -0.4, 0.25, -0.2, 0.1, 0.3):
+            self.rec.log(n.feed(raw(speed=v)), now=len(kinds) * 2.0)
+            kinds.append(self.rec.kind)
+        self.assertEqual(kinds, ['work'] * 7 + [None, None])
+        self.rec.kind = None                                                        # reconexión: vuelve al umbral de inicio
+        self.assertIsNone(ts.SessionRecorder.record_kind(raw(speed=0.3), self.rec.kind))
+
     def test_tipos_de_muestra(self):
         k = ts.SessionRecorder.record_kind
         self.assertEqual(k(raw()), 'work')

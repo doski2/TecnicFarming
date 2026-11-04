@@ -4,3 +4,21 @@ pendiente:
 2.verificar en FS25 real los campos nuevos del mod (speedLimit, fieldId, workWidth, fuelPricePerLiter, cargo*),
   la grabacion de transporte vacio/cargado y la GUI en modo local (start_eficiencia.bat)
 3.---- detectar la carga del remolque para diferenciar vacio y carga aunque sea poco
+
+--- Actualizado 2026-11-04 (detalle en Docs/Development/ANALISIS_Y_MEJORAS.md) ---
+Hecho hoy: N17 (histeresis de grabacion 0,5/0,2 km/h) y N18 (patinaje en vivo = 0 por debajo de 1 km/h), con tests (199 en total).
+
+4.PROXIMA SESION DE JUEGO (5-10 min, con la GUI en modo local abierta; despues revisar Data/logs/validacion_*.log):
+  - tractor con remolque y apero subido EN MARCHA (V1: no debe marcar GRABANDO)
+  - una frenada fuerte (N8: longSlipSigned debe salir negativo)
+  - un remolque cargado y otro vacio (recordKind transport, cargoMassT/cargoPct); tambien pacas sobre remolque
+  - bajarse del vehiculo y volver a subir
+  - si se puede, forzar un NaN (N2)
+  - con la cosechadora parada/casi parada: comprobar que ya no hay muchos "CAMBIO grabando" seguidos (N17)
+5.Decidir N19: cargoPct en cosechadoras cuenta su propio deposito de grano (39% -> 65%); separar "carga propia" de "carga de remolque"?
+6.N20: contrastar fuelPricePerLiter = 2,70 con el precio del gasoil que muestra el juego
+7.Limpiar el .env local: UPDATE_FREQUENCY_MS=16.66 -> 33 y borrar variables que el codigo ya no lee
+8.N3 (con FS25): posicion de las ruedas por coordenada local en vez de por indice
+9.N4 (con FS25): escritura sincrona a la pipe; quitar o espaciar vehicleComponents (ver tambien punto 1)
+10.Fase 3 "una sola verdad": D13 (backend y GUI graban por separado), D14, D5, D3, D7
+11.Decisiones tuyas: retirar el backend Node? se usa vehicleComponents desde SimHub? versionar Data/efficiency_config.json? MoreRealistic obligatorio?

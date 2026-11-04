@@ -218,8 +218,14 @@ def fuel_per_ha(liters_per_hour, ha_per_hour):
     return liters_per_hour / ha_per_hour
 
 
+SLIP_MIN_SPEED_KMH = 1.0   # por debajo, el patinaje de MR es ruido (parado da 0,2–0,3; N18)
+
+
 def slip_percent(d):
-    """Patinaje medio de las ruedas motrices en %. Prioridad: valor de MoreRealistic (0-1)."""
+    """Patinaje medio de las ruedas motrices en %. Prioridad: valor de MoreRealistic (0-1).
+    Con el vehículo casi parado devuelve 0 (si la muestra trae `speed`)."""
+    if 'speed' in d and abs(_num(d.get('speed'))) < SLIP_MIN_SPEED_KMH:
+        return 0.0
     mr = _num(d.get('mrAvgDrivenWheelsSlip'))
     if mr > 0:
         return min(100.0, mr * 100.0)

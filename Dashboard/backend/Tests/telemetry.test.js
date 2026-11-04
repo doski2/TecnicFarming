@@ -412,6 +412,33 @@ describe('isInVehicle (B1)', () => {
     assert.strictEqual(recordKind({ ...base, workType: 'UNKNOWN' }), null);
   });
 
+  test('recordKind: histéresis del trabajo (N17) — empieza a 0,5 km/h y para por debajo de 0,2', () => {
+    const base = { isInVehicle: true, workType: 'HARVESTER', implementLowered: true };
+    // parado/casi parado: no empieza hasta 0,5 km/h
+    assert.strictEqual(recordKind({ ...base, speed: 0.4 }), null);
+    assert.strictEqual(recordKind({ ...base, speed: 0.5 }), 'work');
+    // ya grabando: aguanta las oscilaciones de ±0,2–0,4 km/h (también en marcha atrás)
+    for (const v of [0.4, -0.3, 0.2, -0.2, 0.3]) assert.strictEqual(recordKind({ ...base, speed: v }, 'work'), 'work', `v=${v}`);
+    assert.strictEqual(recordKind({ ...base, speed: 0.1 }, 'work'), null);
+    // la histéresis solo se hereda del trabajo, no del transporte
+    assert.strictEqual(recordKind({ ...base, speed: 0.3 }, 'transport'), null);
+  });
+
+  test('N17: una máquina casi parada no parpadea entre grabar y no grabar', () => {
+    const svc = new TelemetryService(mockLogger);
+    svc.isRealData = true;
+    const base = { ...validLogSample(), speed: 0.6 };
+    assert.strictEqual(svc._isRecording(base), true);
+    svc._logSample(base);                               // empieza a grabar
+    const seq = [0.4, -0.3, 0.3, -0.4, 0.25, -0.2].map(v => {
+      svc._logSample({ ...base, speed: v });
+      return svc._isRecording({ ...base, speed: v });
+    });
+    assert.deepStrictEqual(seq, [true, true, true, true, true, true]);
+    svc._logSample({ ...base, speed: 0.1 });            // se para de verdad
+    assert.strictEqual(svc._isRecording({ ...base, speed: 0.3 }), false);
+  });
+
   test('graba el transporte en sin_campo con workType TRANSPORT y la carga', () => {
     const svc = new TelemetryService(mockLogger);
     svc._activeCampo = 7;                   // aunque haya un campo elegido: el transporte no es de ningún campo
