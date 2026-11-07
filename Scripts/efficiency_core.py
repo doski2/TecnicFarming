@@ -369,6 +369,8 @@ def is_working(d):
         return False
     if (d.get('workType') or '').upper() not in WORKING_TYPES:
         return False
+    if d.get('isThreshing') is False:     # cosechadora con el cabezal bajado pero sin trillar
+        return False
     return bool(d.get('implementLowered')) and abs(_num(d.get('speed'))) >= MIN_WORK_SPEED
 
 
@@ -454,6 +456,13 @@ def _level(value, warn, crit, higher_is_worse=True):
     return 'crit' if value <= crit else 'warn' if value <= warn else 'ok'
 
 
+def fuel_percent(d):
+    """% de depósito, o None si no se conoce o el vehículo no tiene diésel (el mod manda hasFuel=false)."""
+    if d.get('hasFuel') is False:
+        return None
+    return d.get('fuelPercentage')
+
+
 def protection_checks(d, prof):
     """Lista de comprobaciones: [{'id','label','value','limit','status'}]."""
     load = _num(d.get('motorLoad'))
@@ -464,7 +473,7 @@ def protection_checks(d, prof):
     slope = slope_degrees(d)
     wear = _num(d.get('vehicleWearAmount'))
     damage = _num(d.get('tractorDamage'))
-    fuel_pct = d.get('fuelPercentage')
+    fuel_pct = fuel_percent(d)
     working = speed >= MIN_WORK_SPEED
 
     checks = []
@@ -726,7 +735,7 @@ def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None, hist_alt=
         'ha_per_h': haph, 'l_per_ha': lpha, 'cost_per_ha': lpha * price if (lpha and price) else None,
         'best_l_per_ha': best_lpha, 'best_bin': best,
         'autonomy_h': fuel_l / lph if lph > 0 and fuel_l > 0 else None,
-        'fuel_liters': fuel_l, 'fuel_pct': d.get('fuelPercentage'),
+        'fuel_liters': fuel_l, 'fuel_pct': fuel_percent(d),
         'parts': parts, 'score': total, 'grade': grade(total),
         'rec': rec, 'checks': checks, 'advice': advice,
     }
@@ -1139,3 +1148,97 @@ class FieldTracker:
         elif self.field is not None and now - self._seen > self.hold_s:
             self.field = None
         return self.field
+
+
+# ── Modo cosechadora ─────────────────────────────────────────────────────────
+
+class HarvestTracker:
+    """
+    Rendimiento de la cosecha a partir de lo que sube el depósito de grano (tankMassT / tankLiters).
+
+    Caudal de grano (t/h) = lo que sube el depósito en una ventana deslizante; las bajadas son descargas y
+    reinician la ventana (ni cuentan como cosecha ni dan caudal negativo). Con el caudal y el ancho de corte:
+    superficie (ha/h), rendimiento del campo (t/ha), consumo útil (L/ha, L/t) y tiempo hasta llenar el depósito.
+    Acumula también la sesión: ha, t de grano, gasoil y tiempo trillando / con el cabezal bajado sin trillar.
+    """
+    WINDOW_S = 15.0          # ventana del caudal: el depósito se llena a saltos, hay que suavizar
+    MIN_SPAN_S = 5.0         # menos que esto no hay caudal fiable
+    UNLOAD_DROP_T = 0.05     # una bajada mayor es una descarga
+    MAX_DT_S = 2.0           # un hueco mayor (pausa, reconexión) no se integra en los acumulados
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self._win = []       # (t, masa_t, litros)
+        self._last_ts = None
+        self._last_mass = None
+        self._vehicle = None
+        self.area_ha = 0.0
+        self.grain_t = 0.0
+        self.fuel_l = 0.0
+        self.work_s = 0.0
+        self.idle_s = 0.0    # cabezal bajado, en marcha, sin trillar
+
+    @staticmethod
+    def applies(d):
+        """¿Es una cosechadora con depósito propio? (el mod envía tank* con capacidad solo si hay cosechadora)"""
+        return (d.get('workType') or '').upper() in ('HARVESTER', 'HARVESTING') and _num(d.get('tankCapacityL')) > 0
+
+    def update(self, d, now):
+        """Devuelve el estado de la cosecha o None si el vehículo no es una cosechadora."""
+        if not self.applies(d):
+            return None
+        veh = d.get('vehicleName')
+        if veh != self._vehicle:
+            self.reset()
+            self._vehicle = veh
+
+        mass, liters = _num(d.get('tankMassT')), _num(d.get('tankLiters'))
+        dt = 0.0 if self._last_ts is None else max(0.0, now - self._last_ts)
+        self._last_ts = now
+        if dt > self.MAX_DT_S:
+            dt = 0.0
+
+        if self._last_mass is not None and mass < self._last_mass - self.UNLOAD_DROP_T:
+            self._win = []                       # descarga: la ventana empieza de cero
+        elif self._last_mass is not None and mass > self._last_mass:
+            self.grain_t += mass - self._last_mass
+        self._last_mass = mass
+        self._win.append((now, mass, liters))
+        self._win = [w for w in self._win if now - w[0] <= self.WINDOW_S]
+
+        speed = abs(_num(d.get('speed')))
+        width = _num(d.get('workWidth'))
+        lph = _num(d.get('fuelUsagePerHour', d.get('consumption')))
+        header_idle = bool(d.get('implementLowered')) and speed >= MIN_WORK_SPEED and d.get('isThreshing') is False
+        working = is_working(d)
+        area_h = speed * width / 10.0 if working else 0.0      # km/h × m / 10 = ha/h
+        if working:
+            self.area_ha += area_h * dt / 3600.0
+            self.fuel_l += lph * dt / 3600.0
+            self.work_s += dt
+        elif header_idle:
+            self.idle_s += dt
+
+        flow_t = flow_l = None
+        span = self._win[-1][0] - self._win[0][0]
+        if span >= self.MIN_SPAN_S:
+            flow_t = max(0.0, (self._win[-1][1] - self._win[0][1]) / span * 3600.0)
+            flow_l = max(0.0, (self._win[-1][2] - self._win[0][2]) / span * 3600.0)
+
+        free_l = max(0.0, _num(d.get('tankCapacityL')) - liters)
+        return {
+            'state': 'harvesting' if working else ('header_idle' if header_idle else 'idle'),
+            'tank_pct': round(_num(d.get('tankPct')), 1),
+            'tank_t': round(mass, 2),
+            'flow_t_h': None if flow_t is None else round(flow_t, 2),
+            'area_ha_h': round(area_h, 2),
+            'yield_t_ha': round(flow_t / area_h, 2) if flow_t is not None and area_h >= 0.2 else None,
+            'l_per_ha': round(lph / area_h, 1) if area_h >= 0.2 else None,
+            'l_per_t': round(lph / flow_t, 1) if working and flow_t is not None and flow_t >= 0.1 else None,
+            'full_in_min': round(free_l / flow_l * 60.0, 1) if working and flow_l else None,
+            'session': {'area_ha': round(self.area_ha, 2), 'grain_t': round(self.grain_t, 2),
+                        'fuel_l': round(self.fuel_l, 1), 'work_min': round(self.work_s / 60.0, 1),
+                        'idle_min': round(self.idle_s / 60.0, 1)},
+        }

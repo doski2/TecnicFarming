@@ -232,6 +232,29 @@ class TestRecorder(unittest.TestCase):
         self.rec.kind = None                                                        # reconexión: vuelve al umbral de inicio
         self.assertIsNone(ts.SessionRecorder.record_kind(raw(speed=0.3), self.rec.kind))
 
+    def test_histeresis_del_transporte(self):
+        k = ts.SessionRecorder.record_kind
+        t = dict(implementLowered=False)
+        self.assertIsNone(k(raw(speed=2.9, **t)))                                   # no empieza por debajo de 3,0
+        self.assertEqual(k(raw(speed=3.0, **t)), 'transport')
+        for v in (2.8, 3.1, 2.2, 2.0):                                              # ya grabando: aguanta el vaivén
+            self.assertEqual(k(raw(speed=v, **t), 'transport'), 'transport', v)
+        self.assertIsNone(k(raw(speed=1.9, **t), 'transport'))
+
+    def test_cosechadora_sin_trillar_no_es_trabajo(self):
+        k = ts.SessionRecorder.record_kind
+        self.assertEqual(k(raw(isThreshing=True)), 'work')
+        self.assertEqual(k(raw()), 'work')                                          # Lua antiguo: sin el campo, como antes
+        self.assertIsNone(k(raw(isThreshing=False)))                                # cabezal bajado, sin trillar
+        self.assertIsNone(k(raw(isThreshing=False), 'work'))
+        self.assertEqual(k(raw(isThreshing=False, implementLowered=False, speed=12.0)), 'transport')
+
+    def test_isthreshing_no_pasa_a_otro_vehiculo(self):
+        n = ts.Normalizer()
+        n.real_data = True
+        self.assertIs(n.feed(raw(vehicleName='MF 8570', isThreshing=False))['isThreshing'], False)
+        self.assertNotIn('isThreshing', n.feed(raw(vehicleName='John Deere 8R')))
+
     def test_tipos_de_muestra(self):
         k = ts.SessionRecorder.record_kind
         self.assertEqual(k(raw()), 'work')

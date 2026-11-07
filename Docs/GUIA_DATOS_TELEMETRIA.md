@@ -198,6 +198,17 @@ los ofrece llegan a 0.
 | `cargoPct`          | %      | Ocupación de la capacidad de carga                                                                                |
 | `cargoLiters`       | L      | Litros transportados                                                                                              |
 | `cargoCapacityL`    | L      | Capacidad de carga total                                                                                          |
+| `tankMassT`         | t      | Grano en el depósito de la propia cosechadora (N19; no cuenta en `cargo*`). 0 si no es cosechadora (2026-11-07)    |
+| `tankPct`           | %      | Ocupación del depósito de la cosechadora                                                                          |
+| `tankLiters`        | L      | Litros de grano en el depósito de la cosechadora                                                                  |
+| `tankCapacityL`     | L      | Capacidad del depósito (> 0 solo en cosechadoras; la GUI activa el modo cosechadora con esto)                      |
+| `isThreshing`       | bool   | Solo cosechadoras: `getIsTurnedOn()` (trillando). `false` con el cabezal bajado = no es trabajo. Pendiente de verificar en FS25 |
+| `hasFuel`           | bool   | `false` si el vehículo no tiene depósito de diésel (eléctricos, mods); la GUI no avisa de combustible (2026-11-05) |
+
+Desde el 2026-11-05 `captureContextData` se recalcula como mucho cada 500 ms (caché en `SHTelemetry.Context.contextCache`,
+se invalida al cambiar de vehículo): `fieldId`, `workWidth`, `cargo*` y `fuelPricePerLiter` pueden llegar con hasta 0,5 s de
+retraso. Campos retirados del mod ese día porque nadie los leía: `targetRpm` y `vehicleOperatingTimeText`
+(`vehicleOperatingTime`, en ms, se mantiene).
 
 Las muestras `.jsonl` incluyen además `cargoMassT`, `cargoPct` y `speedLimit`. «Cargado» = ≥ 10 % de
 la capacidad o ≥ 1 t.

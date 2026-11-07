@@ -104,6 +104,41 @@ limpiar el resto.
 
 ---
 
+## Cambios del 2026-11-05 (Lua y GUI) y sesión de validación
+
+**Cambios (sin commitear; sintaxis de ambos Lua comprobada con un parser, 159 tests de Python en verde; el Lua
+modificado NO se ha probado todavía en FS25):**
+
+- `SHTelemetry.lua`: V3 (`isVehicleBroken` usa `vehicle.isBroken`), V6 (`captureMissionInfo` con `pcall` y
+  comprobaciones de `nil`), V7 (sin `vehicleOperatingTimeText`), L1 (`logThrottled`: una vez cada 10-30 s por
+  clave), L2 (`hasFuel`), D3 (sin `targetRpm`).
+- `SHTelemetry_Extensions.lua`: borrados `discoverAvailableSpecs` y el bloque `if false`; L3 parcial:
+  `captureContextData` pasa por una caché de 500 ms y el cálculo real está en `computeContextData`.
+- `Scripts/efficiency_core.py`: `fuel_percent(d)` devuelve `None` si `hasFuel` es `false` (se usa en
+  `protection_checks` y en `fuel_pct`). Test nuevo `test_vehiculo_sin_diesel_no_avisa_de_combustible`.
+- Sigue abierto: `vehicleComponents` (L3/N4; depende de la decisión de §10) y el `.env` local (la sesión no
+  pudo leerlo; hay que limpiarlo a mano).
+
+**Sesión de juego (`Data/logs/validacion_2026-11-05_14-25-27.log`, ~14 min, con el Lua ANTERIOR a estos cambios):**
+MF 8570 + cabezal en el campo 15 y ARION 470 + Brantner en carretera (transporte hasta ~45 km/h).
+
+- *Validado:* los 12 campos nuevos llegan (`NUNCA vistos=-`); 30,1 msg/s; ~58 muestras/min grabadas en trabajo y
+  en transporte; `nulls=ninguno`, `INCOHER` = 0, `sin_signed` = 0; `speedLimit` = 10 con la cosechadora y 0
+  en transporte; `fieldId` = `farmlandId` = 15 en el campo y `fieldId` = 0 en carretera (parcelas 45 y 47);
+  `workWidth` = 6,0 m con el cabezal.
+- *N17:* sin ráfagas largas (9 cambios `work` ↔ `None` en ~8 min con v = 0,1-0,7 km/h), aunque hay un tramo
+  con 3 cambios en 2 s (14:29:30-32). Opcional: tiempo mínimo entre cambios.
+- *N19 confirmado:* la cosechadora parada marca `cargoMassT` 3,5-4,0 t (72-84 %) por su propio depósito.
+- *Anomalía menor:* 5 fotogramas de 1.806 con `speedMs` = 0 en las 4 ruedas a 40 km/h (14:35:51, justo
+  tras un cambio de `farmlandId`); no preocupa.
+- *Observación:* en transporte a ~43 km/h constantes con el pedal al 70 %, `motorLoad` oscila entre 0 % y
+  84 %; probablemente el regulador de velocidad máxima, sin comprobar.
+- *Sin cubrir (repetir):* remolque cargado (el Brantner siempre marcó 0,0 t) y pacas; N8 (`negativos=0`, la
+  frenada fue suave y con remolque vacío); V1 (el apero nunca pasó a subido en marcha); bajarse y volver a
+  subir; N2 (NaN); N20 (2,70 constante, sin contrastar con el juego).
+
+---
+
 ## Sesión de validación en FS25 (2026-11-03)
 
 Fuente: `Data/logs/validacion_2026-11-03_14-26-57.log` (no versionado) y el `log.txt` del juego.
@@ -194,12 +229,12 @@ Relacionado con `pendiente.txt` #1 («revisar los Lua para optimizar y eliminar 
 
 | ID  | Sev. | Problema y arreglo                                                                                                                                                                                                                                                          |
 | --- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| V3  | 🟡   | `wearableSpec.isBroken` no existe en `Wearable.lua`; el flag real es `vehicle.isBroken`. Hoy `isVehicleBroken` solo salta con daño ≥ 1. **Arreglo:** `vehicle.isBroken == true or damage >= 1`.                                                                             |
-| V6  | 🟡   | `missionInfo.money/map/timeScale/playTime` y `environment.currentDay` no se pueden comprobar con el SDK; si alguno es `nil`, `buildTelemetry` lanza error y se pierde el frame. Ninguno lo usa el backend ni la GUI. **Arreglo:** quitarlos o leerlos dentro de un `pcall`. |
-| V7  | 🟡   | `Vehicle:getOperatingTimeText()` ya existe con el mismo formato; el Lua lo reimplementa y nadie lo usa. Sustituir o quitar.                                                                                                                                                 |
-| L1  | 🟡   | Spam en el log del juego: `print` en cada tick («getMotor() retornó nil», «Motor no disponible…», «Error encoding telemetry», «Error en buildTelemetry») a 30 Hz. Limitar a una vez cada N segundos o al cambiar de estado.                                                 |
-| L2  | 🟡   | Vehículos sin diésel: `getVehicleFuelLevelAndCapacity` devuelve `0, 0` y la GUI lo trata como depósito vacío. Enviar `hasFuel = false` y no avisar de combustible.                                                                                                          |
-| L3  | 🟡   | Costes por tick: `vehicleComponents` (posición, velocidades y quaternions de cada componente a ~30 Hz) que nadie usa, y `captureContextData` recorre `childVehicles` y sus `fillUnits` en cada tick (calcular a 1-2 Hz bastaría). Medir antes de optimizar.                 |
+| V3  | 🟡   | **[hecho 2026-11-05, a verificar en FS25]** `wearableSpec.isBroken` no existe en `Wearable.lua`; el flag real es `vehicle.isBroken`. Hoy `isVehicleBroken` solo salta con daño ≥ 1. **Arreglo:** `vehicle.isBroken == true or damage >= 1`.                                                                             |
+| V6  | 🟡   | **[hecho 2026-11-05, a verificar en FS25]** (movidos a `captureMissionInfo` con `pcall`) `missionInfo.money/map/timeScale/playTime` y `environment.currentDay` no se pueden comprobar con el SDK; si alguno es `nil`, `buildTelemetry` lanza error y se pierde el frame. Ninguno lo usa el backend ni la GUI. **Arreglo:** quitarlos o leerlos dentro de un `pcall`. |
+| V7  | 🟡   | **[hecho 2026-11-05, a verificar en FS25]** (se quitó `vehicleOperatingTimeText`; queda `vehicleOperatingTime` en ms) `Vehicle:getOperatingTimeText()` ya existe con el mismo formato; el Lua lo reimplementa y nadie lo usa. Sustituir o quitar.                                                                                                                                                 |
+| L1  | 🟡   | **[hecho 2026-11-05, a verificar en FS25]** (`logThrottled`, una vez cada 10-30 s por clave) Spam en el log del juego: `print` en cada tick («getMotor() retornó nil», «Motor no disponible…», «Error encoding telemetry», «Error en buildTelemetry») a 30 Hz. Limitar a una vez cada N segundos o al cambiar de estado.                                                 |
+| L2  | 🟡   | **[hecho 2026-11-05, a verificar en FS25]** (`hasFuel` en el Lua; `fuel_percent()` en `efficiency_core.py`, con test) Vehículos sin diésel: `getVehicleFuelLevelAndCapacity` devuelve `0, 0` y la GUI lo trata como depósito vacío. Enviar `hasFuel = false` y no avisar de combustible.                                                                                                          |
+| L3  | 🟡   | **[parcial 2026-11-05]** `captureContextData` ya se calcula cada 500 ms con caché; `vehicleComponents` sigue enviándose (depende de la decisión de §10). Costes por tick: `vehicleComponents` (posición, velocidades y quaternions de cada componente a ~30 Hz) que nadie usa, y `captureContextData` recorre `childVehicles` y sus `fillUnits` en cada tick (calcular a 1-2 Hz bastaría). Medir antes de optimizar.                 |
 
 ---
 
@@ -209,7 +244,7 @@ Relacionado con `pendiente.txt` #1 («revisar los Lua para optimizar y eliminar 
 | ------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | D1            | Cálculo de velocidad + marcha atrás               | `SHTelemetry.lua` (dos bloques)                                                                                                                             | Extraer `computeSpeed(vehicle)` y `computeAccelerator(...)`.                                                                                                                                                                                                        |
 | D2            | Captura de implemento vs. fallback de cosechadora | `captureImplData` y el bloque `attachedCutters` de `SHTelemetry_Extensions.lua`                                                                             | Reutilizar `captureImplData(cutter)`.                                                                                                                                                                                                                               |
-| D3            | Zonas ECO/ÓPTIMA de RPM                           | Lua `targetRpm` (con umbrales fijos 1400/1700/1800 rpm que no valen para todos los motores y que **nadie lee**)                                             | Borrar `targetRpm`; la GUI ya usa la banda de MR (`mrPowerBandMin/MaxRpm`) y el sobreconsumo por régimen.                                                                                                                                                           |
+| D3 (hecho)    | Zonas ECO/ÓPTIMA de RPM                           | Lua `targetRpm` (con umbrales fijos 1400/1700/1800 rpm que no valen para todos los motores y que **nadie lee**)                                             | Borrar `targetRpm`; la GUI ya usa la banda de MR (`mrPowerBandMin/MaxRpm`) y el sobreconsumo por régimen.                                                                                                                                                           |
 | D5 (parcial)  | Patinaje calculado varias veces                   | `computeMrAvgDrivenWheelsSlip` (backend), `slip_percent` (`efficiency_core.py`), `Normalizer.payload` (`telemetry_source.py`) y `wheelSlipRL/RR` (grabador) | El Lua ya envía `mrAvgDrivenWheelsSlip`. Falta una única definición de «patinaje de ruedas motrices» (con tope 0–100) compartida por backend y GUI.                                                                                                                 |
 | D7            | Alias de campos                                   | `toClientPayload` duplica `rpm/engineSpeed`, `torque/motorTorque`, `engineLoad/motorLoad`…; `efficiency_core.py` lee `engineSpeed` o `rpm`                  | Elegir un nombre y migrar.                                                                                                                                                                                                                                          |
 | D8            | `HARVESTING` y `HARVESTER`                        | `efficiency_core.py` (`SPEED_PROFILES`, `WORKING_TYPES`)                                                                                                    | `HARVESTING` es un nombre legado que el mod nunca envía; eliminarlo.                                                                                                                                                                                                |
@@ -222,8 +257,8 @@ Relacionado con `pendiente.txt` #1 («revisar los Lua para optimizar y eliminar 
 
 ## 3. Código muerto / residuos
 
-- `discoverAvailableSpecs` y el bloque `if false then … log(…)` de `SHTelemetry_Extensions.lua`
-  (herramienta de depuración: decidir si se conserva).
+- ~~`discoverAvailableSpecs` y el bloque `if false then … log(…)` de `SHTelemetry_Extensions.lua`
+  (herramienta de depuración)~~ — retirados el 2026-11-05 (siguen en el historial de git).
 
 - `vehicleComponents` y datos que nadie usa (`money`, `mapTitle`…): mantener solo si SimHub los
   necesita (ver L3 y §10).

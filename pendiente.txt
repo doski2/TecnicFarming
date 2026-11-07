@@ -1,24 +1,45 @@
 pendiente:
-1.revisa luas mod para optimizar y elimiar carga si no se usa
+1.[HECHO 2026-11-05, falta verificar en FS25 -> ver PROXIMA SESION] revisa luas mod para optimizar y elimiar carga si no se usa
+  (hecho: V3 V6 V7 L1 L2 D3, codigo muerto y cache de captureContextData a 2 Hz; queda vehicleComponents -> depende de la decision del punto 11)
   (detalle en Docs/Development/ANALISIS_Y_MEJORAS.md: seccion 1 "Lua" V3 V6 V7 L1-L3, y seccion 3 codigo muerto)
 2.verificar en FS25 real los campos nuevos del mod (speedLimit, fieldId, workWidth, fuelPricePerLiter, cargo*),
   la grabacion de transporte vacio/cargado y la GUI en modo local (start_eficiencia.bat)
 3.---- detectar la carga del remolque para diferenciar vacio y carga aunque sea poco
 
---- Actualizado 2026-11-04 (detalle en Docs/Development/ANALISIS_Y_MEJORAS.md) ---
-Hecho hoy: N17 (histeresis de grabacion 0,5/0,2 km/h) y N18 (patinaje en vivo = 0 por debajo de 1 km/h), con tests (199 en total).
+--- Actualizado 2026-11-05 (detalle en Docs/Development/ANALISIS_Y_MEJORAS.md, seccion "Cambios del 2026-11-05") ---
+Hecho hoy: punto 1 (Lua: V3 V6 V7 L1 L2 D3, codigo muerto, cache de captureContextData a 500 ms, hasFuel en la GUI). Sin commitear.
+Log de hoy (Lua anterior a los cambios) validado: campos nuevos, grabacion a 1/s, fieldId/workWidth/speedLimit, N17 sin rafagas largas.
+Confirmado N19 (la cosechadora cuenta su propio deposito: 3,5-4,0 t).
 
-4.PROXIMA SESION DE JUEGO (5-10 min, con la GUI en modo local abierta; despues revisar Data/logs/validacion_*.log):
-  - tractor con remolque y apero subido EN MARCHA (V1: no debe marcar GRABANDO)
-  - una frenada fuerte (N8: longSlipSigned debe salir negativo)
-  - un remolque cargado y otro vacio (recordKind transport, cargoMassT/cargoPct); tambien pacas sobre remolque
-  - bajarse del vehiculo y volver a subir
-  - si se puede, forzar un NaN (N2)
-  - con la cosechadora parada/casi parada: comprobar que ya no hay muchos "CAMBIO grabando" seguidos (N17)
-5.Decidir N19: cargoPct en cosechadoras cuenta su propio deposito de grano (39% -> 65%); separar "carga propia" de "carga de remolque"?
-6.N20: contrastar fuelPricePerLiter = 2,70 con el precio del gasoil que muestra el juego
-7.Limpiar el .env local: UPDATE_FREQUENCY_MS=16.66 -> 33 y borrar variables que el codigo ya no lee
+PROXIMA SESION DE JUEGO (con el Lua NUEVO ya instalado en mods\; 5-10 min, GUI en modo local; despues revisar Data/logs/validacion_*.log):
+  a) Primero, comprobar que no hay errores del mod nuevo: en el log.txt del juego buscar "[SHTelemetry]" (captureContextData, captureMissionInfo, Error en buildTelemetry) y en el log de validacion que siguen llegando fieldId, workWidth, cargo*, fuelPricePerLiter (ahora con hasta 0,5 s de retraso)
+  b) remolque CARGADO y otro vacio (cargoMassT/cargoPct, recordKind transport); tambien pacas sobre remolque
+  c) frenada FUERTE con el remolque cargado (N8: longSlipSigned debe salir negativo)
+  d) apero subido EN MARCHA con tractor + remolque/apero (V1: no debe marcar GRABANDO)
+  e) bajarse del vehiculo y volver a subir (isInVehicle False -> True)
+  f) si se puede, forzar un NaN (N2)
+  g) un vehiculo sin diesel (si hay alguno): hasFuel=false y la GUI no avisa de combustible
+  h) mirar el precio del gasoil en el juego y compararlo con 2,70 (N20)
+  j) COSECHADORA trillando vs. solo desplazandose (2026-11-07): el mod envia isThreshing (vehicle:getIsTurnedOn() de la cosechadora).
+     Verificar en FS25 que sale True al trillar y False con el cabezal bajado sin trillar (CAMBIO isThreshing en el log de validacion);
+     si siempre sale False/ausente, el SDK no lo expone asi y hay que buscar otra señal. Sin trillar NO se graba como trabajo.
+  k) transporte con histeresis (3,0 arranca / 2,0 para): en el log de 2026-11-07 parpadeaba ~16 veces en 4 s a 3,0 km/h; comprobar que ya no.
+  i) opcional (N17): con la cosechadora casi parada hubo 3 cambios "grabando" en 2 s; valorar un tiempo minimo entre cambios
+
+PENDIENTE (sin juego):
+5.[HECHO 2026-11-07, falta verificar en FS25] N19 separado: el deposito de la cosechadora va en tankMassT/tankPct/tankLiters/tankCapacityL y ya no cuenta en cargo*
+  MODO COSECHADORA: HarvestTracker (efficiency_core.py, con tests) calcula caudal t/h, ha/h, t/ha, L/ha, L/t, tiempo hasta llenar y acumulados de sesion.
+  Pantalla de cosecha HECHA (2026-11-07, efficiency_gui.py): sustituye al panel de combustible cuando tankCapacityL > 0. Falta verla con datos reales. Despues, modo siembra (necesita datos nuevos del Lua).
+  Log 16-33-58 (solo cosecha, sin descarga ni transporte): isThreshing VERIFICADO (True al trillar, False con cabezal bajado y sin trillar -> no graba), cargo* = 0 en cosechadora (N19 ok).
+  Falta verificar en FS25: tank* sube al cosechar y baja al descargar (el log de validacion ya imprime tolva=..t y trilla=..), y el transporte a 3 km/h (punto k).
+7.Limpiar el .env local a mano: UPDATE_FREQUENCY_MS=16.66 -> 33 y borrar variables que el codigo ya no lee (BACKEND_PORT, LOG_*, NAMED_PIPE_TIMEOUT, SOCKET_IO_*, CORS_ORIGIN...). Referencia: Dashboard/backend/.env.example (Claude no pudo leer el .env)
 8.N3 (con FS25): posicion de las ruedas por coordenada local en vez de por indice
-9.N4 (con FS25): escritura sincrona a la pipe; quitar o espaciar vehicleComponents (ver tambien punto 1)
-10.Fase 3 "una sola verdad": D13 (backend y GUI graban por separado), D14, D5, D3, D7
+9.N4 (con FS25): escritura sincrona a la pipe; quitar o espaciar vehicleComponents (depende del punto 11)
+10.Fase 3 "una sola verdad": D13 (backend y GUI graban por separado), D14, D5, D7  (D3 ya hecho en el Lua)
 11.Decisiones tuyas: retirar el backend Node? se usa vehicleComponents desde SimHub? versionar Data/efficiency_config.json? MoreRealistic obligatorio?
+12.cambiar de posicion el eficiencia v2 en la segunda pantalla
+13.Hacer commit de los cambios del 2026-11-05 cuando el Lua nuevo se haya probado en FS25
+
+--- Historico (2026-11-04) ---
+Hecho: N17 (histeresis de grabacion 0,5/0,2 km/h) y N18 (patinaje en vivo = 0 por debajo de 1 km/h), con tests.
+Los puntos 2, 3, 4 y 6 anteriores quedan absorbidos por la lista "PROXIMA SESION" de arriba (campos nuevos ya validados; falta la carga del remolque).

@@ -1,3 +1,7 @@
+
+
+
+
 --
 -- Mod de telemetría para SimHub
 -- 2020 - Wotever
@@ -83,20 +87,44 @@ function SHTelemetry:clamp(val, min, max)
 	return val
 end
 
-function SHTelemetry:buildTelemetry(telemetryDt)
-	local mission = g_currentMission
+-- Escribe en el log como mucho una vez cada `intervalMs` por clave (L1): evita el spam a 30 Hz.
+function SHTelemetry:logThrottled(key, msg, intervalMs)
+	local ctx = SHTelemetry.Context
+	ctx.logLast = ctx.logLast or {}
+	local last = ctx.logLast[key]
+	if last == nil or ctx.CumulatedDt - last >= (intervalMs or 10000) then
+		ctx.logLast[key] = ctx.CumulatedDt
+		print(msg)
+	end
+end
 
+-- Datos de la partida (V6). Ni el backend ni la GUI los usan (solo SimHub), y algunos
+-- campos del SDK pueden ser nil: se leen aparte y con pcall para no perder el frame.
+function SHTelemetry:captureMissionInfo(t)
+	local mission = g_currentMission
+	local env = mission.environment
+	if env ~= nil then
+		t.dayTime = (env.currentHour or 0) * 3600 + (env.currentMinute or 0) * 60
+		t.day = env.currentDay
+	end
+	local info = mission.missionInfo
+	if info ~= nil then
+		t.money = info.money
+		t.timeScale = info.timeScale
+		t.timeScaleMultiplier = info.timeScaleMultiplier
+		t.playTime = info.playTime
+		if info.map ~= nil then
+			t.mapTitle = info.map.title
+			t.mapId = info.map.id
+		end
+	end
+end
+
+function SHTelemetry:buildTelemetry(telemetryDt)
 	SHTelemetry.Telemetry = {}
 	SHTelemetry.Telemetry.pluginVersion = "2.2"
 
-	SHTelemetry.Telemetry.money = mission.missionInfo.money
-	SHTelemetry.Telemetry.dayTime = mission.environment.currentHour * 3600 + mission.environment.currentMinute * 60
-	SHTelemetry.Telemetry.day = mission.environment.currentDay
-	SHTelemetry.Telemetry.mapTitle = mission.missionInfo.map.title
-	SHTelemetry.Telemetry.mapId = mission.missionInfo.map.id
-	SHTelemetry.Telemetry.timeScale = mission.missionInfo.timeScale
-	SHTelemetry.Telemetry.timeScaleMultiplier = mission.missionInfo.timeScaleMultiplier
-	SHTelemetry.Telemetry.playTime = mission.missionInfo.playTime
+	pcall(self.captureMissionInfo, self, SHTelemetry.Telemetry)
 	SHTelemetry.Telemetry.currentPhysicsTime = SHTelemetry.Context.CumulatedDt
 
 	local vehicle = self:getCurrentVehicle()
@@ -106,15 +134,17 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 	if vehicle ~= nil and vehicle.getMotor ~= nil then
 		local engine = vehicle:getMotor()
 		local level, capacity = self:getVehicleFuelLevelAndCapacity(vehicle)
-			
-			-- DEBUG: Log si engine es nil (para diagnosticar problemas de captura)
+
+			-- DEBUG: Log si engine es nil (para diagnosticar problemas de captura), como mucho cada 30 s
 			if engine == nil then
-				print("[SHTelemetry] WARN: getMotor() retornó nil para vehículo: " .. (vehicle:getFullName() or "Unknown"))
+				self:logThrottled("noMotor", "[SHTelemetry] WARN: getMotor() retornó nil para vehículo: " .. (vehicle:getFullName() or "Unknown"), 30000)
 			end
 		SHTelemetry.Telemetry.vehicleName = vehicle:getFullName()
 		SHTelemetry.Telemetry.isMoreRealistic = (g_modIsLoaded ~= nil and g_modIsLoaded["MoreRealistic"]) or (g_modNameToDirectory ~= nil and g_modNameToDirectory["MoreRealistic"] ~= nil)
 		SHTelemetry.Telemetry.fuelLevel = level
 		SHTelemetry.Telemetry.fuelCapacity = capacity
+		-- L2: vehículos sin depósito de diésel (eléctricos, mods) → hasFuel = false; la GUI no avisa de combustible
+		SHTelemetry.Telemetry.hasFuel = capacity ~= nil and capacity > 0
 		if capacity ~= nil and capacity > 0 then
 			SHTelemetry.Telemetry.fuelPercentage = (level / capacity) * 100
 		else
@@ -180,13 +210,8 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 			SHTelemetry.Telemetry.isGearChanging = isGearChanging
 			SHTelemetry.Telemetry.showNeutralWarning = showNeutralWarning
 
-			-- Tiempo de operación
-			local minutes = vehicle.operatingTime / (1000 * 60)
-			local hours = math.floor(minutes / 60)
-			minutes = math.floor(minutes - hours * 60)
-
-			SHTelemetry.Telemetry.vehicleOperatingTimeText =
-				string.format(g_i18n:getText("shop_operatingTime"), hours, minutes)
+			-- Tiempo de operación (ms). El texto formateado (vehicleOperatingTimeText) se retiró (V7):
+			-- nadie lo usaba y reimplementaba Vehicle:getOperatingTimeText() a 30 Hz.
 			SHTelemetry.Telemetry.vehicleOperatingTime = vehicle.operatingTime
 
 
@@ -247,24 +272,8 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 				end
 				SHTelemetry.Telemetry.motorLoad = self:clamp(mLoad * 100, 0, 125) -- MR permite hasta 125% en picos
 
-				-- Lógica de Eficiencia (Target RPM para Manual/CVT)
-				-- Basado en mantener el motor en la zona óptima según la carga
-				local tRpm = engine:getMinRpm() or 800
-				local mLoadPct = SHTelemetry.Telemetry.motorLoad
-				if mLoadPct > 5 then
-					if mLoadPct < 30 then
-						-- Carga baja: Modo Eco (RPM mínimas + 200)
-						tRpm = (engine:getMinRpm() or 800) + (mLoadPct / 30) * 200
-					elseif mLoadPct < 85 then
-						-- Carga media: Zona de Torque (1400 - 1700)
-						tRpm = 1400 + ((mLoadPct - 30) / 55) * 300
-					else
-						-- Carga alta: Zona de Potencia (1800 - Max)
-						local maxR = engine:getMaxRpm() or 2200
-						tRpm = 1800 + ((mLoadPct - 85) / 15) * (maxR - 1800)
-					end
-				end
-				SHTelemetry.Telemetry.targetRpm = tRpm
+				-- (targetRpm retirado, D3: umbrales fijos que no valen para todos los motores y que nadie leía;
+				-- la GUI usa la banda de potencia de MR: mrPowerBandMinRpm / mrPowerBandMaxRpm)
 
 				-- Datos de rendimiento (Torque) - FS25 SDK forensic
 				-- engine.motorAppliedTorque es el torque real aplicado
@@ -369,14 +378,10 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 				end
 			end
 
-			-- isVehicleBroken: usa el mismo spec_wearable ya leído para vehicleDamageAmount.
-			-- Fallback: desgaste >= 100% (wearTotalAmount >= 1)
-			if wearableSpec ~= nil then
-				SHTelemetry.Telemetry.isVehicleBroken = (wearableSpec.isBroken == true)
-					or (SHTelemetry.Telemetry.vehicleDamageAmount >= 1.0)
-			else
-				SHTelemetry.Telemetry.isVehicleBroken = (SHTelemetry.Telemetry.vehicleDamageAmount >= 1.0)
-			end
+			-- isVehicleBroken (V3): el flag real del SDK es vehicle.isBroken (spec_wearable.isBroken no existe).
+			-- Además, daño >= 100 %.
+			SHTelemetry.Telemetry.isVehicleBroken = (vehicle.isBroken == true)
+				or (SHTelemetry.Telemetry.vehicleDamageAmount >= 1.0)
 
 			-- Consumo de combustible
 			-- SDK: spec_motorized.lastFuelUsage = used / dt * 1000 * 60 * 60 → L/h
@@ -401,7 +406,7 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 		else
 			-- ⚠️ Motor no disponible (posible cambio de marcha)
 			-- Aún así capturar velocidad y acelerador del vehículo
-			print("[SHTelemetry] Motor no disponible, capturando solo velocidad básica")
+			self:logThrottled("noMotorized", "[SHTelemetry] Motor no disponible, capturando solo velocidad básica", 30000)
 			
 			-- Velocidad (siempre disponible desde el vehículo)
 			local rawSpeed = vehicle:getLastSpeed()
@@ -477,7 +482,7 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 
 	local ok, res = pcall(encode, SHTelemetry.Telemetry)
 	if not ok then
-		print("[SHTelemetry] Error encoding telemetry: " .. tostring(res))
+		self:logThrottled("encode", "[SHTelemetry] Error encoding telemetry: " .. tostring(res), 10000)
 		return
 	end
 	if SHTelemetry.Context.shfile ~= nil then
@@ -526,7 +531,7 @@ function SHTelemetry:update(dt)
 			-- pcall: un fallo puntual (vehículo/mod atípico) no debe romper el update del juego
 			local okBuild, errBuild = pcall(self.buildTelemetry, self, telemetryDt)
 			if not okBuild then
-				print("[SHTelemetry] Error en buildTelemetry: " .. tostring(errBuild))
+				self:logThrottled("build", "[SHTelemetry] Error en buildTelemetry: " .. tostring(errBuild), 10000)
 			end
 		end
 	end

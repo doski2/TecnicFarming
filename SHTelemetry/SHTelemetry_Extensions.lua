@@ -7,34 +7,6 @@
 --
 
 -- ============================================================================
--- FUNCIÓN GENÉRICA PARA DESCUBRIR SPECS DISPONIBLES
--- ============================================================================
-
-function SHTelemetry:discoverAvailableSpecs(vehicle, telemetry)
-	if vehicle == nil then return end
-	
-	-- Iterar sobre todas las specs disponibles en el vehículo
-	for specName, specData in pairs(vehicle) do
-		-- Solo procesar specs (comienzan con "spec_")
-		if type(specName) == "string" and string.sub(specName, 1, 5) == "spec_" then
-			-- Crear una sección en telemetry para cada spec
-			local specKey = string.sub(specName, 6) -- Remover "spec_"
-			
-			-- Buscar datos numerables en cada spec
-			if type(specData) == "table" then
-				for dataKey, dataValue in pairs(specData) do
-					-- Solo incluir valores numéricos y booleanos (evitar funciones y tablas complejas)
-					if type(dataValue) == "number" or type(dataValue) == "boolean" then
-						local fullKey = "spec_" .. specKey .. "_" .. dataKey
-						telemetry[fullKey] = dataValue
-					end
-				end
-			end
-		end
-	end
-end
-
--- ============================================================================
 -- CAPTURA EXTENDIDA DE POSICIÓN Y ROTACIÓN
 -- ============================================================================
 
@@ -139,18 +111,6 @@ function SHTelemetry:captureWorkData(vehicle, telemetry)
 
 		-- Tipo de trabajo
 		telemetry.workType = detectWorkType(impl)
-
-		-- DEBUG (sólo en desarrollo): listar specs del implemento al log
-		-- Para activar: cambiar false a true
-		if false then
-			local specList = ""
-			for k, _ in pairs(impl) do
-				if type(k) == "string" and k:sub(1,5) == "spec_" then
-					specList = specList .. k .. ","
-				end
-			end
-			log("SHTelemetry impl specs: " .. specList)
-		end
 
 		-- Lowered: usar getIsLowered() del SDK (vía jointDesc.moveDown del attacher joint)
 		-- El argumento es el valor devuelto por los enganches que no suben ni bajan
@@ -276,6 +236,14 @@ function SHTelemetry:captureWorkData(vehicle, telemetry)
 				telemetry.implementWorking = working
 			end
 		end
+	end
+
+	-- Trillando (solo cosechadoras): la cosechadora está encendida (TurnOnVehicle), es decir, cabezal y
+	-- trilla en marcha. Con el cabezal bajado pero sin trillar (giros, pasar por lo ya cosechado) el consumo
+	-- es mucho menor, así que no es "trabajo". nil = no es cosechadora o el SDK no lo expone.
+	telemetry.isThreshing = nil
+	if vehicle.spec_combine ~= nil and vehicle.getIsTurnedOn ~= nil then
+		telemetry.isThreshing = vehicle:getIsTurnedOn() == true
 	end
 
 	-- Detectar tipo de cultivo activo (solo cosechadoras).
@@ -591,7 +559,32 @@ end
 -- ============================================================================
 -- Evita que el usuario tenga que teclearlos. Todo va con pcall en el llamador; cada dato falla por separado.
 
+-- L3: recorrer childVehicles, fillUnits y marcas de IA en cada tick (30 Hz) es caro y estos datos
+-- cambian despacio (campo, ancho, carga, precio). Se calculan como mucho cada CONTEXT_REFRESH_MS
+-- y se reutilizan entre medias; si cambia el vehículo se recalculan al momento.
+local CONTEXT_REFRESH_MS = 500
+
 function SHTelemetry:captureContextData(vehicle, telemetry)
+	if vehicle == nil then return end
+
+	local ctx = SHTelemetry.Context
+	local cache = ctx.contextCache
+	if cache == nil or cache.vehicle ~= vehicle or ctx.CumulatedDt - cache.time >= CONTEXT_REFRESH_MS then
+		-- Los campos se calculan en una tabla aparte (la posición se copia para el cálculo del campo)
+		local values = { vehiclePositionX = telemetry.vehiclePositionX, vehiclePositionZ = telemetry.vehiclePositionZ }
+		local ok, err = pcall(SHTelemetry.computeContextData, SHTelemetry, vehicle, values)
+		if not ok then
+			SHTelemetry:logThrottled("context", "[SHTelemetry] Error en captureContextData: " .. tostring(err), 10000)
+		end
+		values.vehiclePositionX = nil
+		values.vehiclePositionZ = nil
+		cache = { vehicle = vehicle, time = ctx.CumulatedDt, values = values }
+		ctx.contextCache = cache
+	end
+	for k, v in pairs(cache.values) do telemetry[k] = v end
+end
+
+function SHTelemetry:computeContextData(vehicle, telemetry)
 	if vehicle == nil then return end
 
 	-- Campo: posición → parcela → campo. Es lo que hace el mod oficial Precision Farming
@@ -642,6 +635,8 @@ function SHTelemetry:captureContextData(vehicle, telemetry)
 
 	-- Carga transportada: todo lo que hay en depósitos y cajas que no sea combustible (remolques, tolvas, cubas).
 	-- Sirve para distinguir transporte vacío y cargado. Masa = litros × masa por litro (t/L), como en FillUnit.lua.
+	-- El depósito de grano de la propia cosechadora (vehículo con spec_combine) NO cuenta como carga: va aparte
+	-- en tank* (N19), para el modo cosechadora y para que una cosechadora llena no figure como "transporte cargado".
 	local notCargo = {}
 	if FillType ~= nil then
 		for _, name in ipairs({"DIESEL", "DEF", "ELECTRICCHARGE", "METHANE", "AIR"}) do
@@ -649,8 +644,10 @@ function SHTelemetry:captureContextData(vehicle, telemetry)
 		end
 	end
 	local cargoLiters, cargoCapacity, cargoMassT = 0, 0, 0
+	local tankLiters, tankCapacity, tankMassT = 0, 0, 0
 	for _, v in pairs(root.childVehicles or {}) do
 		if v.getFillUnits ~= nil then
+			local isTank = v.spec_combine ~= nil
 			local okU, units = pcall(function() return v:getFillUnits() end)
 			if okU and type(units) == "table" then
 				for _, unit in ipairs(units) do
@@ -663,13 +660,14 @@ function SHTelemetry:captureContextData(vehicle, telemetry)
 					end
 					local capacity = unit.capacity
 					if isCargo and type(capacity) == "number" and capacity > 0 and capacity < 1e9 then
-						cargoCapacity = cargoCapacity + capacity
+						if isTank then tankCapacity = tankCapacity + capacity else cargoCapacity = cargoCapacity + capacity end
 						local ft = unit.fillType
 						if type(unit.fillLevel) == "number" and ft ~= nil and not notCargo[ft] then
-							cargoLiters = cargoLiters + unit.fillLevel
+							if isTank then tankLiters = tankLiters + unit.fillLevel else cargoLiters = cargoLiters + unit.fillLevel end
 							local okD, desc = pcall(function() return g_fillTypeManager:getFillTypeByIndex(ft) end)
 							if okD and desc ~= nil and type(desc.massPerLiter) == "number" then
-								cargoMassT = cargoMassT + unit.fillLevel * desc.massPerLiter
+								if isTank then tankMassT = tankMassT + unit.fillLevel * desc.massPerLiter
+								else cargoMassT = cargoMassT + unit.fillLevel * desc.massPerLiter end
 							end
 						end
 					end
@@ -681,6 +679,12 @@ function SHTelemetry:captureContextData(vehicle, telemetry)
 	telemetry.cargoCapacityL = cargoCapacity
 	telemetry.cargoPct = cargoCapacity > 0 and math.min(100, cargoLiters / cargoCapacity * 100) or 0
 	telemetry.cargoMassT = cargoMassT
+
+	-- Depósito de grano de la cosechadora (0 si el vehículo no es una cosechadora)
+	telemetry.tankLiters = tankLiters
+	telemetry.tankCapacityL = tankCapacity
+	telemetry.tankPct = tankCapacity > 0 and math.min(100, tankLiters / tankCapacity * 100) or 0
+	telemetry.tankMassT = tankMassT
 end
 
 function SHTelemetry:captureExtendedData(vehicle, telemetry)
@@ -704,10 +708,5 @@ function SHTelemetry:captureExtendedData(vehicle, telemetry)
 	pcall(function()
 		SHTelemetry:captureContextData(vehicle, telemetry)
 	end)
-	
-	-- Descubrimiento genérico (comentado por defecto ya que puede ser verboso)
-	-- pcall(function()
-	--    SHTelemetry:discoverAvailableSpecs(vehicle, telemetry)
-	-- end)
 end
 

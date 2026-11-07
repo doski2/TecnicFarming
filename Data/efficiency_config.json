@@ -5,6 +5,11 @@
       "width": 0.0,
       "max_speed": 0.0,
       "auto_width": 6.0
+    },
+    "Cabezal": {
+      "width": 0.0,
+      "max_speed": 0.0,
+      "auto_width": 6.0
     }
   }
 }

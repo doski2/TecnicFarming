@@ -245,6 +245,7 @@ class App(tk.Tk):
         self.cfg = ec.load_config(CONFIG_PATH)
         self.acc = ec.SessionAccumulator()         # trabajo en campo
         self.acc_t = ec.SessionAccumulator()       # transporte (se cuenta aparte: L/100 km, no L/ha)
+        self.harvest = ec.HarvestTracker()         # modo cosechadora (caudal de grano, t/ha, L/t...)
         self._fuel_mode = None
         self.last_ts = None
         self.state = None            # último resultado de analyze_live
@@ -318,6 +319,13 @@ class App(tk.Tk):
         self.p_fuel = Panel(row1, 'Combustible y coste', AMBER)
         self.p_fuel.grid(row=0, column=2, sticky='nsew', padx=(3, 0))
         self._build_fuel(self.p_fuel.body)
+
+        # Modo cosechadora: ocupa la celda del combustible mientras el vehículo tenga depósito de grano (tankCapacityL > 0)
+        self.p_harvest = Panel(row1, 'Cosecha', LIME)
+        self.p_harvest.grid(row=0, column=2, sticky='nsew', padx=(3, 0))
+        self._build_harvest(self.p_harvest.body)
+        self.p_harvest.grid_remove()
+        self._harvest_on = False
 
         # Fila 2: histórico · protección · tabla vehículo × campo
         self.p_chart = Panel(row2, 'Histórico: consumo por velocidad', TEAL)
@@ -421,6 +429,68 @@ class App(tk.Tk):
         for rr in range(body.grid_size()[1]):
             if rr not in (0, 1 + (len(live) + 1) // 2):
                 body.grid_rowconfigure(rr, weight=1)
+
+    def _build_harvest(self, body):
+        body.grid_columnconfigure((0, 1), weight=1, uniform='h')
+        self.htiles = {}
+        live = [('state', 'Estado'), ('tank', 'Tolva'), ('flow', 'Caudal de grano (t/h)'), ('area', 'Superficie (ha/h)'),
+                ('yield', 'Rendimiento (t/ha)'), ('full', 'Tolva llena en'), ('lpha', 'Combustible (L/ha)'),
+                ('lpt', 'Combustible (L/t)')]
+        sess = [('s_ha', 'Hectáreas sesión'), ('s_t', 'Grano sesión (t)'), ('s_l', 'Litros sesión'),
+                ('s_tth', 'Tiempo trillando'), ('s_idle', 'Cabezal bajado sin trillar')]
+        r = 0
+        tk.Label(body, text='AHORA', bg=CARD, fg=MUTED, font=F_SMALL).grid(row=r, column=0, sticky='w', padx=2)
+        r += 1
+        for i, (key, label) in enumerate(live):
+            t = Tile(body, label)
+            t.grid(row=r + i // 2, column=i % 2, sticky='nsew', padx=2, pady=2)
+            self.htiles[key] = t
+        r += (len(live) + 1) // 2
+        tk.Label(body, text='SESIÓN (solo cuenta mientras trillas)', bg=CARD, fg=MUTED, font=F_SMALL).grid(
+            row=r, column=0, columnspan=2, sticky='w', padx=2, pady=(4, 0))
+        r += 1
+        for i, (key, label) in enumerate(sess):
+            t = Tile(body, label)
+            t.grid(row=r + i // 2, column=i % 2, sticky='nsew', padx=2, pady=2)
+            self.htiles[key] = t
+        for rr in range(body.grid_size()[1]):
+            if rr not in (0, 1 + (len(live) + 1) // 2):
+                body.grid_rowconfigure(rr, weight=1)
+
+    def _set_harvest_mode(self, on):
+        if on == self._harvest_on:
+            return
+        self._harvest_on = on
+        if on:
+            self.p_fuel.grid_remove()
+            self.p_harvest.grid()
+        else:
+            self.p_harvest.grid_remove()
+            self.p_fuel.grid()
+
+    def _fill_harvest(self, hv):
+        """Casillas del modo cosechadora. `hv` = resultado de HarvestTracker.update (None si no es cosechadora)."""
+        self._set_harvest_mode(hv is not None)
+        if hv is None:
+            return
+        T, s = self.htiles, hv['session']
+        state = {'harvesting': ('Trillando', LIME), 'header_idle': ('Cabezal bajado sin trillar', AMBER),
+                 'idle': ('Parada / desplazamiento', SEC)}[hv['state']]
+        T['state'].set(*state)
+        pct = hv['tank_pct']
+        T['tank'].set('%.0f %% · %.1f t' % (pct, hv['tank_t']), RED if pct >= 95 else AMBER if pct >= 80 else TXT)
+        T['flow'].set(fmt(hv['flow_t_h'], 1))
+        T['area'].set(fmt(hv['area_ha_h'], 2) if hv['state'] == 'harvesting' else '—')
+        T['yield'].set(fmt(hv['yield_t_ha'], 2))
+        full = hv['full_in_min']
+        T['full'].set('—' if full is None else '%.0f min' % full, AMBER if full is not None and full < 5 else TXT)
+        T['lpha'].set(fmt(hv['l_per_ha'], 1))
+        T['lpt'].set(fmt(hv['l_per_t'], 1))
+        T['s_ha'].set(fmt(s['area_ha'], 2))
+        T['s_t'].set(fmt(s['grain_t'], 2))
+        T['s_l'].set(fmt(s['fuel_l'], 1))
+        T['s_tth'].set('%.1f min' % s['work_min'])
+        T['s_idle'].set('%.1f min' % s['idle_min'], AMBER if s['idle_min'] > 0.2 * max(s['work_min'], 1.0) else TXT)
 
     def _build_table(self, body):
         cols = ('veh', 'impl', 'campo', 'ses', 'vel', 'load', 'lh', 'lha', 'best')
@@ -588,6 +658,8 @@ class App(tk.Tk):
         self._draw_speed(st)
         self._fill_advice(st)
         self._fill_fuel(st, width, price)
+        if d:   # sin datos se conserva lo último, como el resto de paneles
+            self._fill_harvest(self.harvest.update(d, time.monotonic()))
         self._draw_chart(st, width)
         self._draw_protection(st)
         self._fill_table(st, width)

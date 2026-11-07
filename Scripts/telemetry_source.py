@@ -30,6 +30,7 @@ RECORD_EVERY_S = 1.0
 WORK_START_SPEED = 0.5
 WORK_STOP_SPEED = 0.2
 TRANSPORT_MIN_SPEED = 3.0     # transporte (vacío o cargado): maniobras y paradas no aportan
+TRANSPORT_STOP_SPEED = 2.0    # ya grabando transporte: solo se corta por debajo de esto (sin parpadeo a 3,0 km/h)
 
 # Campos que dependen de estar dentro del vehículo (se limpian al bajarse)
 _VEHICLE_FIELDS = {'rpm': 0, 'speed': 0, 'torqueNm': 0, 'powerKW': 0, 'motorLoad': 0, 'accelerator': 0,
@@ -71,7 +72,10 @@ class Normalizer:
         s = self.state
         # El mod envía null cuando un valor es NaN/inf (ver encode_number): se ignora y se conserva el último valor válido
         obj = {k: v for k, v in obj.items() if v is not None}
+        if obj.get('vehicleName') is not None and obj['vehicleName'] != s.get('vehicleName'):
+            s.pop('isThreshing', None)       # solo lo envían las cosechadoras: no arrastrarlo a otro vehículo
         if obj.get('isInVehicle') is False:
+            s.pop('isThreshing', None)
             s.update(_VEHICLE_FIELDS)
             s['isInVehicle'] = False
             self._mass_ema = None
@@ -273,10 +277,13 @@ class SessionRecorder:
         if d.get('isInVehicle') is False:
             return None
         speed = abs(_num(d.get('speed')))
+        # Cosechadora con el cabezal bajado pero sin trillar (isThreshing explícitamente False): consume mucho menos,
+        # no es trabajo. Si el mod no envía isThreshing (Lua antiguo), se mantiene el criterio anterior.
         if d.get('workType') in RECORDABLE_WORK_TYPES and d.get('implementLowered') \
+                and d.get('isThreshing') is not False \
                 and speed >= (WORK_STOP_SPEED if prev == 'work' else WORK_START_SPEED):
             return 'work'
-        if not d.get('implementLowered') and speed >= TRANSPORT_MIN_SPEED:
+        if not d.get('implementLowered') and speed >= (TRANSPORT_STOP_SPEED if prev == 'transport' else TRANSPORT_MIN_SPEED):
             return 'transport'
         return None
 
@@ -354,9 +361,10 @@ class SessionRecorder:
 # Campos añadidos al mod; algunos faltan legítimamente (fieldId fuera de un campo, cargo* sin remolque),
 # por eso se informa de cuáles NO han llegado nunca, no de cuáles faltan en una muestra.
 NEW_FIELDS = ('speedLimit', 'fieldId', 'farmlandId', 'workWidth', 'fuelPricePerLiter', 'fuelUsageSetting',
-              'cargoMassT', 'cargoPct', 'cargoLiters', 'cargoCapacityL', 'mrAvgDrivenWheelsSlip')
-_CHANGE_FIELDS = ('isInVehicle', 'vehicleName', 'implementName', 'workType', 'implementLowered', 'fieldId',
-                  'farmlandId')
+              'cargoMassT', 'cargoPct', 'cargoLiters', 'cargoCapacityL', 'mrAvgDrivenWheelsSlip',
+              'tankMassT', 'tankPct', 'tankLiters', 'tankCapacityL')
+_CHANGE_FIELDS = ('isInVehicle', 'vehicleName', 'implementName', 'workType', 'implementLowered', 'isThreshing',
+                  'fieldId', 'farmlandId')
 
 LOG_HEADER = """\
 # Log de validación de TecnicFarming (lo escribe la GUI mientras escucha la pipe)
@@ -546,12 +554,13 @@ class ValidationLog:
         sgn = [(w or {}).get('longSlipSigned') for w in wt]
         spd = [(w or {}).get('speedMs') for w in wt]
         self._w('MUESTRA', '%s | %s | v=%s km/h lim=%s pedal=%s%% carga=%s%% | graba=%s | campo=%s/%s ancho=%s | '
-                '|slip|=%s firmado=%s mr=%s | speedMs=%s | carga=%st (%s%%) gasoil=%s' % (
+                '|slip|=%s firmado=%s mr=%s | speedMs=%s | carga=%st (%s%%) tolva=%st (%s%%) trilla=%s gasoil=%s' % (
                     p.get('vehicleName') or '?', p.get('workType'), _f(p.get('speed'), 1), _f(p.get('speedLimit'), 0),
                     _f(p.get('accelerator'), 0), _f(p.get('motorLoad'), 0), kind or '-',
                     p.get('fieldId'), p.get('farmlandId'), _f(p.get('workWidth'), 1),
                     _fl(absl, 3), _fl(sgn, 3), _f(p.get('mrAvgDrivenWheelsSlip'), 3), _fl(spd, 1),
-                    _f(p.get('cargoMassT'), 1), _f(p.get('cargoPct'), 0), _f(p.get('fuelPricePerLiter'), 2)), now)
+                    _f(p.get('cargoMassT'), 1), _f(p.get('cargoPct'), 0), _f(p.get('tankMassT'), 2), _f(p.get('tankPct'), 0),
+                    p.get('isThreshing', '-'), _f(p.get('fuelPricePerLiter'), 2)), now)
 
     def _summary(self, now):
         dt = max(now - self.t0, 1e-6)

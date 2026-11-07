@@ -127,6 +127,8 @@ class TestFuelAndArea(unittest.TestCase):
         self.assertFalse(ec.is_working(payload(speed=0.1)))
         self.assertFalse(ec.is_working(payload(workType='TRANSPORT')))
         self.assertFalse(ec.is_working(payload(isInVehicle=False)))
+        self.assertFalse(ec.is_working(payload(workType='HARVESTER', isThreshing=False)))   # cabezal bajado sin trillar
+        self.assertTrue(ec.is_working(payload(workType='HARVESTER', isThreshing=True)))
 
 
 class TestRecommendSpeed(unittest.TestCase):
@@ -228,6 +230,12 @@ class TestProtection(unittest.TestCase):
     def test_temperatura_pendiente_y_deposito(self):
         s = self.status(payload(motorTemperature=108, pitch=20, fuelPercentage=5))
         self.assertEqual((s['temp'], s['slope'], s['fuel']), ('crit', 'crit', 'crit'))
+
+    def test_vehiculo_sin_diesel_no_avisa_de_combustible(self):
+        # L2: el mod manda hasFuel=false y fuelPercentage=0; no es un depósito vacío
+        s = self.status(payload(fuelPercentage=0, hasFuel=False))
+        self.assertNotIn('fuel', s)
+        self.assertEqual(self.status(payload(fuelPercentage=0, hasFuel=True))['fuel'], 'crit')
 
     def test_desgaste(self):
         self.assertEqual(self.status(payload(vehicleWearAmount=0.9))['wear'], 'crit')
@@ -921,6 +929,80 @@ class TestConfig(unittest.TestCase):
         with open(bad, 'w') as f:
             f.write('{no es json')
         self.assertEqual(ec.load_config(bad), {'price_manual': 0.0, 'implements': {}})
+
+
+def harvest(**kw):
+    d = payload(workType='HARVESTER', vehicleName='MF 8570', implementLowered=True, isThreshing=True, speed=5.0,
+                workWidth=6.0, fuelUsagePerHour=24.0, tankCapacityL=4000.0, tankLiters=0.0, tankMassT=0.0, tankPct=0.0)
+    d.update(kw)
+    return d
+
+
+class TestHarvestTracker(unittest.TestCase):
+    def run_secs(self, tr, secs, kg_per_s=0.0, **kw):
+        """Simula `secs` muestras a 1 Hz; el depósito sube kg_per_s kg (y kg_per_s/0,8 L) por segundo."""
+        out = None
+        for _ in range(secs):
+            tr.sim_kg = getattr(tr, 'sim_kg', 0.0) + kg_per_s
+            tr.sim_t = getattr(tr, 'sim_t', 0.0) + 1.0
+            out = tr.update(harvest(tankMassT=tr.sim_kg / 1000.0, tankLiters=tr.sim_kg / 0.8, **kw), now=tr.sim_t)
+        return out
+
+    def test_no_aplica_a_otros_vehiculos(self):
+        tr = ec.HarvestTracker()
+        self.assertIsNone(tr.update(payload(), now=0.0))
+        self.assertIsNone(tr.update(harvest(tankCapacityL=0), now=1.0))      # sin deposito propio detectado
+
+    def test_caudal_y_rendimiento(self):
+        tr = ec.HarvestTracker()
+        r = self.run_secs(tr, 30, kg_per_s=2.0)                 # 2 kg/s = 7,2 t/h
+        self.assertEqual(r['state'], 'harvesting')
+        self.assertAlmostEqual(r['flow_t_h'], 7.2, places=1)
+        self.assertAlmostEqual(r['area_ha_h'], 3.0)             # 5 km/h x 6 m
+        self.assertAlmostEqual(r['yield_t_ha'], 2.4, places=1)
+        self.assertAlmostEqual(r['l_per_ha'], 8.0)
+        self.assertAlmostEqual(r['l_per_t'], 3.3, places=1)
+
+    def test_sin_caudal_hasta_tener_ventana(self):
+        tr = ec.HarvestTracker()
+        self.assertIsNone(self.run_secs(tr, 3, kg_per_s=2.0)['flow_t_h'])
+
+    def test_descarga_no_da_caudal_negativo_ni_cuenta_como_cosecha(self):
+        tr = ec.HarvestTracker()
+        self.run_secs(tr, 40, kg_per_s=2.0)                     # 80 kg en el deposito
+        grain = tr.grain_t
+        tr.sim_kg = 0.0                                         # descarga completa en el remolque
+        r = self.run_secs(tr, 1)
+        self.assertIsNone(r['flow_t_h'])                        # ventana reiniciada
+        self.assertAlmostEqual(tr.grain_t, grain)
+        self.assertAlmostEqual(self.run_secs(tr, 10, kg_per_s=2.0)['flow_t_h'], 7.2, places=1)
+
+    def test_cabezal_bajado_sin_trillar_no_es_cosecha(self):
+        tr = ec.HarvestTracker()
+        r = self.run_secs(tr, 10, isThreshing=False)
+        self.assertEqual(r['state'], 'header_idle')
+        self.assertEqual(r['area_ha_h'], 0.0)
+        self.assertIsNone(r['l_per_ha'])
+        self.assertAlmostEqual(r['session']['idle_min'], 9 / 60.0, places=1)
+        self.assertEqual(r['session']['area_ha'], 0.0)
+
+    def test_acumulados_de_sesion(self):
+        tr = ec.HarvestTracker()
+        r = self.run_secs(tr, 61, kg_per_s=2.0)                 # 60 s integrados (la primera muestra no tiene dt)
+        self.assertAlmostEqual(r['session']['area_ha'], 3.0 / 60.0, places=2)
+        self.assertAlmostEqual(r['session']['fuel_l'], 24.0 / 60.0, places=1)
+        self.assertAlmostEqual(r['session']['grain_t'], 0.12, places=2)
+
+    def test_tiempo_hasta_llenar(self):
+        tr = ec.HarvestTracker()
+        r = self.run_secs(tr, 30, kg_per_s=2.0)                 # 2,5 L/s sobre 4000 L libres: ~26 min
+        self.assertAlmostEqual(r['full_in_min'], (4000 - 30 * 2.0 / 0.8) / (2.0 / 0.8) / 60.0, places=0)
+
+    def test_cambio_de_vehiculo_reinicia(self):
+        tr = ec.HarvestTracker()
+        self.run_secs(tr, 20, kg_per_s=2.0)
+        r = tr.update(harvest(vehicleName='Otra cosechadora'), now=100.0)
+        self.assertEqual(r['session']['grain_t'], 0.0)
 
 
 if __name__ == '__main__':
