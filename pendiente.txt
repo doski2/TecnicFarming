@@ -11,34 +11,41 @@ Hecho hoy: punto 1 (Lua: V3 V6 V7 L1 L2 D3, codigo muerto, cache de captureConte
 Log de hoy (Lua anterior a los cambios) validado: campos nuevos, grabacion a 1/s, fieldId/workWidth/speedLimit, N17 sin rafagas largas.
 Confirmado N19 (la cosechadora cuenta su propio deposito: 3,5-4,0 t).
 
-PROXIMA SESION DE JUEGO (con el Lua NUEVO ya instalado en mods\; 5-10 min, GUI en modo local; despues revisar Data/logs/validacion_*.log):
-  a) Primero, comprobar que no hay errores del mod nuevo: en el log.txt del juego buscar "[SHTelemetry]" (captureContextData, captureMissionInfo, Error en buildTelemetry) y en el log de validacion que siguen llegando fieldId, workWidth, cargo*, fuelPricePerLiter (ahora con hasta 0,5 s de retraso)
-  b) remolque CARGADO y otro vacio (cargoMassT/cargoPct, recordKind transport); tambien pacas sobre remolque
+--- Actualizado 2026-11-14 (log validacion_2026-11-14_11-15-11.log, sin prisa: se valida lo que vaya saliendo jugando normal) ---
+Verificado hoy: a) sin errores del mod en log.txt y todos los campos nuevos llegan; cosecha 38 min en campo 15 (tolva 0 -> 3,82 t),
+  cortes de isThreshing en cabecera correctos; descarga coherente (tolva -3,82 t / remolque 6,6 -> 10,5 t); transporte CARGADO grabado.
+A mirar en el proximo log: rendimiento ~2 t/ha (3,82 t en ~1,9 ha) parece bajo -> comparar con lo que muestra la GUI y el juego.
+
+PROXIMA SESION DE JUEGO (jugar normal y pasar el log; revisar Data/logs/validacion_*.log y lo que siga sin verificar):
+  a) [VERIFICADO 2026-11-14] sin errores del mod nuevo; llegan fieldId, workWidth, cargo*, tank*, fuelPricePerLiter, speedLimit
+  b) [CARGADO VERIFICADO 2026-11-14] falta remolque VACIO (cargoMassT/cargoPct, recordKind transport) y pacas sobre remolque
   c) frenada FUERTE con el remolque cargado (N8: longSlipSigned debe salir negativo)
   d) apero subido EN MARCHA con tractor + remolque/apero (V1: no debe marcar GRABANDO)
   e) bajarse del vehiculo y volver a subir (isInVehicle False -> True)
   f) si se puede, forzar un NaN (N2)
   g) un vehiculo sin diesel (si hay alguno): hasFuel=false y la GUI no avisa de combustible
-  h) mirar el precio del gasoil en el juego y compararlo con 2,70 (N20)
-  j) COSECHADORA trillando vs. solo desplazandose (2026-11-07): el mod envia isThreshing (vehicle:getIsTurnedOn() de la cosechadora).
-     Verificar en FS25 que sale True al trillar y False con el cabezal bajado sin trillar (CAMBIO isThreshing en el log de validacion);
-     si siempre sale False/ausente, el SDK no lo expone asi y hay que buscar otra señal. Sin trillar NO se graba como trabajo.
-  k) transporte con histeresis (3,0 arranca / 2,0 para): en el log de 2026-11-07 parpadeaba ~16 veces en 4 s a 3,0 km/h; comprobar que ya no.
+  h) mirar el precio del gasoil en el juego y compararlo con 2,70 (N20) (el 2026-11-14 seguia fijo en 2,70)
+  j) [VERIFICADO 2026-11-07] isThreshing (vehicle:getIsTurnedOn()): True al trillar, False con el cabezal bajado sin trillar (no se graba como trabajo).
+  k) [VERIFICADO 2026-11-07] transporte con histeresis (3,0 arranca / 2,0 para): ya no parpadea.
+  l) NUEVO 2026-11-07 (cosechadora): las sesiones nuevas guardan tankMassT y workWidth; con ellas se calcula el rendimiento historico (t/ha) y L/t.
+     Cosecha un rato (mismo cultivo y campo que otras veces) y comprueba en la GUI: casilla Rendimiento "X · hist. Y" (sale cuando haya >= 0,3 ha con grano en el historico NUEVO; las sesiones viejas sin tankMassT no cuentan), aviso "¡Descarga ya!" al 95 % de la tolva y el % de tiempo trillando en la sesion.
   i) opcional (N17): con la cosechadora casi parada hubo 3 cambios "grabando" en 2 s; valorar un tiempo minimo entre cambios
 
 PENDIENTE (sin juego):
-5.[HECHO 2026-11-07, falta verificar en FS25] N19 separado: el deposito de la cosechadora va en tankMassT/tankPct/tankLiters/tankCapacityL y ya no cuenta en cargo*
-  MODO COSECHADORA: HarvestTracker (efficiency_core.py, con tests) calcula caudal t/h, ha/h, t/ha, L/ha, L/t, tiempo hasta llenar y acumulados de sesion.
-  Pantalla de cosecha HECHA (2026-11-07, efficiency_gui.py): sustituye al panel de combustible cuando tankCapacityL > 0. Falta verla con datos reales. Despues, modo siembra (necesita datos nuevos del Lua).
-  Log 16-33-58 (solo cosecha, sin descarga ni transporte): isThreshing VERIFICADO (True al trillar, False con cabezal bajado y sin trillar -> no graba), cargo* = 0 en cosechadora (N19 ok).
-  Falta verificar en FS25: tank* sube al cosechar y baja al descargar (el log de validacion ya imprime tolva=..t y trilla=..), y el transporte a 3 km/h (punto k).
+5.[HECHO 2026-11-07] MODO COSECHADORA: deposito propio separado (tank*, N19), isThreshing, HarvestTracker (caudal t/h, ha/h, t/ha, L/ha, L/t, tiempo hasta llenar, % tiempo trillando, sesion)
+  y pantalla de cosecha en la GUI (sustituye al panel de combustible si tankCapacityL > 0). Verificado con los logs 16-33-58 y 16-47-34 (ver l).
+  Historico: load_harvest_stats / select_harvest_stats (efficiency_core.py) -> t/ha y L/t por campo y cultivo (solo con sesiones grabadas desde 2026-11-07).
 7.Limpiar el .env local a mano: UPDATE_FREQUENCY_MS=16.66 -> 33 y borrar variables que el codigo ya no lee (BACKEND_PORT, LOG_*, NAMED_PIPE_TIMEOUT, SOCKET_IO_*, CORS_ORIGIN...). Referencia: Dashboard/backend/.env.example (Claude no pudo leer el .env)
 8.N3 (con FS25): posicion de las ruedas por coordenada local en vez de por indice
 9.N4 (con FS25): escritura sincrona a la pipe; quitar o espaciar vehicleComponents (depende del punto 11)
 10.Fase 3 "una sola verdad": D13 (backend y GUI graban por separado), D14, D5, D7  (D3 ya hecho en el Lua)
 11.Decisiones tuyas: retirar el backend Node? se usa vehicleComponents desde SimHub? versionar Data/efficiency_config.json? MoreRealistic obligatorio?
 12.cambiar de posicion el eficiencia v2 en la segunda pantalla
-13.Hacer commit de los cambios del 2026-11-05 cuando el Lua nuevo se haya probado en FS25
+13.[HECHO 2026-11-14] commit de los cambios (historico de cosecha, % tiempo trillando).
+14.MODO SIEMBRA (siguiente funcionalidad): mirar primero que datos expone MR/FS25 en la sembradora (semilla restante, dosis, ancho, spec_sowingMachine / fillUnits) con el Lua;
+   despues replicar el esquema de cosecha: tracker en efficiency_core.py (semilla L/ha, ha/h, autonomia de semilla) + panel que sustituye al de combustible cuando haya sembradora.
+15.Ideas descartadas/matizadas: en cosecha, minimizar L/ha ya equivale a minimizar L/t (con rendimiento constante), por eso best_bin sigue valiendo;
+   avisar de que MR limita la velocidad (speedLimit 5-7 km/h con la MF 8570 yendo a 5) queda para despues del historico.
 
 --- Historico (2026-11-04) ---
 Hecho: N17 (histeresis de grabacion 0,5/0,2 km/h) y N18 (patinaje en vivo = 0 por debajo de 1 km/h), con tests.

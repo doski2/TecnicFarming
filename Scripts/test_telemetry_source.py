@@ -232,6 +232,13 @@ class TestRecorder(unittest.TestCase):
         self.rec.kind = None                                                        # reconexión: vuelve al umbral de inicio
         self.assertIsNone(ts.SessionRecorder.record_kind(raw(speed=0.3), self.rec.kind))
 
+    def test_muestra_de_cosechadora_guarda_deposito_y_ancho(self):
+        s = ts.SessionRecorder.build_sample(raw(tankCapacityL=4700.0, tankMassT=1.6789, workWidth=6.04), 15, 1000.0)
+        self.assertEqual((s['tankMassT'], s['workWidth']), (1.679, 6.0))
+        s = ts.SessionRecorder.build_sample(raw(), 15, 1000.0)                      # sin deposito propio: no se añaden
+        self.assertNotIn('tankMassT', s)
+        self.assertNotIn('workWidth', s)
+
     def test_histeresis_del_transporte(self):
         k = ts.SessionRecorder.record_kind
         t = dict(implementLowered=False)

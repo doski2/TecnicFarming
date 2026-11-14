@@ -299,7 +299,7 @@ class SessionRecorder:
         slip = lambda i: (round(min(abs(_num((wt[i] or {}).get('longSlip'))) * 100, 100.0), 1)
                           if i < len(wt) else 0.0)
         front, total = kn(0) + kn(1), kn(0) + kn(1) + kn(2) + kn(3)
-        return {
+        sample = {
             'ts': int(now),
             'campo': campo if (campo > 0 and kind != 'transport') else None,
             'tractorId': d.get('vehicleName') or '',
@@ -325,6 +325,10 @@ class SessionRecorder:
             'cargoPct': round(_num(d.get('cargoPct')), 1),         # % de la capacidad de carga
             'speedLimit': round(_num(d.get('speedLimit')), 1),     # límite efectivo del juego (0 = sin límite)
         }
+        if _num(d.get('tankCapacityL')) > 0:                       # cosechadora: rendimiento (t/ha) y L/t del histórico
+            sample['tankMassT'] = round(_num(d.get('tankMassT')), 3)
+            sample['workWidth'] = round(_num(d.get('workWidth')), 1)
+        return sample
 
     def log(self, d, now=None):
         """Graba la muestra si procede. Devuelve True si escribió."""

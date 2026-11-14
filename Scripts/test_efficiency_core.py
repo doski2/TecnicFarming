@@ -993,6 +993,13 @@ class TestHarvestTracker(unittest.TestCase):
         self.assertAlmostEqual(r['session']['fuel_l'], 24.0 / 60.0, places=1)
         self.assertAlmostEqual(r['session']['grain_t'], 0.12, places=2)
 
+    def test_porcentaje_de_tiempo_trillando(self):
+        tr = ec.HarvestTracker()
+        self.run_secs(tr, 20, isThreshing=False)
+        self.assertIsNone(self.run_secs(tr, 5, isThreshing=False)['session']['work_pct'])      # < 30 s: aun no
+        r = self.run_secs(tr, 50, kg_per_s=2.0)
+        self.assertAlmostEqual(r['session']['work_pct'], 100.0 * 50 / 75, delta=2.0)
+
     def test_tiempo_hasta_llenar(self):
         tr = ec.HarvestTracker()
         r = self.run_secs(tr, 30, kg_per_s=2.0)                 # 2,5 L/s sobre 4000 L libres: ~26 min
@@ -1003,6 +1010,62 @@ class TestHarvestTracker(unittest.TestCase):
         self.run_secs(tr, 20, kg_per_s=2.0)
         r = tr.update(harvest(vehicleName='Otra cosechadora'), now=100.0)
         self.assertEqual(r['session']['grain_t'], 0.0)
+
+
+def hsample(ts, mass, **kw):
+    d = {'ts': ts, 'workType': 'HARVESTER', 'cropType': 'WHEAT', 'tractorId': 'MF 8570', 'speed': 5.0, 'workWidth': 6.0,
+         'fuelUsage': 24.0, 'tankMassT': mass}
+    d.update(kw)
+    return d
+
+
+class TestHarvestStats(unittest.TestCase):
+    def test_rendimiento_de_un_archivo(self):
+        samples = [hsample(1000 + i, i * 0.002) for i in range(61)]          # 60 s, +2 kg/s, 3 ha/h
+        a = ec.aggregate_harvest(samples, campo=15, date='2026-11-07')[(15, 'WHEAT', 'MF 8570')]
+        self.assertAlmostEqual(a['grain_t'], 0.12, places=3)
+        self.assertAlmostEqual(a['area_ha'], 3.0 / 60.0, places=3)
+        self.assertAlmostEqual(a['fuel_l'], 24.0 / 60.0, places=2)
+
+    def test_descarga_y_huecos_no_cuentan(self):
+        samples = [hsample(1000, 1.0), hsample(1001, 1.002), hsample(1002, 0.0),        # descarga
+                   hsample(1003, 0.002), hsample(1100, 1.5), hsample(1101, 1.502)]      # hueco de 97 s
+        a = ec.aggregate_harvest(samples, 15)[(15, 'WHEAT', 'MF 8570')]
+        self.assertAlmostEqual(a['grain_t'], 0.002 + 0.002 + 0.002, places=3)
+
+    def test_muestras_antiguas_o_de_transporte_no_suman(self):
+        old = [{'ts': 1000 + i, 'workType': 'HARVESTER', 'speed': 5.0, 'fuelUsage': 24.0} for i in range(10)]
+        self.assertEqual(ec.aggregate_harvest(old, 15), {})
+        tr = [hsample(1000 + i, 0.0, workType='TRANSPORT') for i in range(10)]
+        self.assertEqual(ec.aggregate_harvest(tr, None), {})
+
+    def test_seleccion_campo_y_cultivo(self):
+        stats = [{'campo': 15, 'crop': 'WHEAT', 'vehicle': 'a', 'sessions': 2, 'grain_t': 4.0, 'area_ha': 2.0, 'fuel_l': 20.0},
+                 {'campo': 12, 'crop': 'WHEAT', 'vehicle': 'a', 'sessions': 1, 'grain_t': 3.0, 'area_ha': 1.0, 'fuel_l': 12.0},
+                 {'campo': 15, 'crop': 'BARLEY', 'vehicle': 'a', 'sessions': 1, 'grain_t': 9.0, 'area_ha': 1.0, 'fuel_l': 9.0}]
+        r = ec.select_harvest_stats(stats, 15, 'WHEAT')
+        self.assertEqual((r['scope'], r['yield_t_ha'], r['l_per_t']), ('campo', 2.0, 5.0))
+        r = ec.select_harvest_stats(stats, 99, 'WHEAT')                                  # campo sin datos: cualquier campo
+        self.assertEqual((r['scope'], r['yield_t_ha']), ('cultivo', 2.33))
+        self.assertIsNone(ec.select_harvest_stats(stats, 15, ''))
+        self.assertIsNone(ec.select_harvest_stats(stats, 15, 'MAIZE'))
+        self.assertIsNone(ec.select_harvest_stats([dict(stats[0], area_ha=0.1)], 15, 'WHEAT'))   # muy poca superficie
+
+    def test_load_desde_disco(self):
+        import tempfile, shutil
+        d = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(d, 'campo_15'))
+            with open(os.path.join(d, 'campo_15', '2026-11-07_MF_8570_HARVESTER.jsonl'), 'w', encoding='utf-8') as f:
+                for i in range(61):
+                    f.write(json.dumps(hsample(1000 + i, i * 0.002)) + '\n')
+            rows = ec.load_harvest_stats(d)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual((rows[0]['campo'], rows[0]['crop']), (15, 'WHEAT'))
+            self.assertAlmostEqual(rows[0]['yield_t_ha'], 2.4, places=1)
+            self.assertAlmostEqual(rows[0]['l_per_t'], 3.3, places=1)
+        finally:
+            shutil.rmtree(d)
 
 
 if __name__ == '__main__':

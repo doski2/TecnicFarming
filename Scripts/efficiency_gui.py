@@ -98,6 +98,7 @@ class _HistoryThread(threading.Thread):
         self.history = []
         self.history_stamp = 0.0
         self.save_info = None
+        self.harvest_stats = []
         self.recorder = None
         self._last_history = 0.0
         self._halt = threading.Event()   # no usar `_stop`: lo emplea threading.Thread internamente
@@ -112,6 +113,7 @@ class _HistoryThread(threading.Thread):
         self._last_history = now
         try:
             self.history = ec.load_history(SESSIONS_DIR)
+            self.harvest_stats = ec.load_harvest_stats(SESSIONS_DIR)
             self.history_stamp = time.time()
             self.save_info = ec.read_savegame_info()
         except Exception as e:   # un .jsonl raro no debe matar el hilo
@@ -437,7 +439,7 @@ class App(tk.Tk):
                 ('yield', 'Rendimiento (t/ha)'), ('full', 'Tolva llena en'), ('lpha', 'Combustible (L/ha)'),
                 ('lpt', 'Combustible (L/t)')]
         sess = [('s_ha', 'Hectáreas sesión'), ('s_t', 'Grano sesión (t)'), ('s_l', 'Litros sesión'),
-                ('s_tth', 'Tiempo trillando'), ('s_idle', 'Cabezal bajado sin trillar')]
+                ('s_tth', 'Tiempo trillando (% del total)'), ('s_idle', 'Cabezal bajado sin trillar')]
         r = 0
         tk.Label(body, text='AHORA', bg=CARD, fg=MUTED, font=F_SMALL).grid(row=r, column=0, sticky='w', padx=2)
         r += 1
@@ -468,7 +470,7 @@ class App(tk.Tk):
             self.p_harvest.grid_remove()
             self.p_fuel.grid()
 
-    def _fill_harvest(self, hv):
+    def _fill_harvest(self, hv, d=None):
         """Casillas del modo cosechadora. `hv` = resultado de HarvestTracker.update (None si no es cosechadora)."""
         self._set_harvest_mode(hv is not None)
         if hv is None:
@@ -481,15 +483,27 @@ class App(tk.Tk):
         T['tank'].set('%.0f %% · %.1f t' % (pct, hv['tank_t']), RED if pct >= 95 else AMBER if pct >= 80 else TXT)
         T['flow'].set(fmt(hv['flow_t_h'], 1))
         T['area'].set(fmt(hv['area_ha_h'], 2) if hv['state'] == 'harvesting' else '—')
-        T['yield'].set(fmt(hv['yield_t_ha'], 2))
+        # Rendimiento: el actual y, al lado, el histórico del campo (o del cultivo si el campo no tiene datos)
+        ref = ec.select_harvest_stats(self.feed.harvest_stats, self._campo(), (d or {}).get('cropType'))
+        ytxt, ycol = fmt(hv['yield_t_ha'], 2), TXT
+        if ref:
+            ytxt += ' · hist. %.2f' % ref['yield_t_ha']
+            if hv['yield_t_ha'] is not None and hv['yield_t_ha'] < 0.85 * ref['yield_t_ha']:
+                ycol = AMBER                      # claramente por debajo de lo habitual en este campo/cultivo
+        T['yield'].set(ytxt, ycol)
+        T['yield'].title.config(text='Rendimiento (t/ha)' + ('' if not ref else ' · histórico del ' + ref['scope']))
         full = hv['full_in_min']
-        T['full'].set('—' if full is None else '%.0f min' % full, AMBER if full is not None and full < 5 else TXT)
+        if hv['tank_pct'] >= 95:
+            T['full'].set('¡Descarga ya!', RED)
+        else:
+            T['full'].set('—' if full is None else '%.0f min' % full,
+                          RED if full is not None and full < 2 else AMBER if full is not None and full < 5 else TXT)
         T['lpha'].set(fmt(hv['l_per_ha'], 1))
         T['lpt'].set(fmt(hv['l_per_t'], 1))
         T['s_ha'].set(fmt(s['area_ha'], 2))
         T['s_t'].set(fmt(s['grain_t'], 2))
         T['s_l'].set(fmt(s['fuel_l'], 1))
-        T['s_tth'].set('%.1f min' % s['work_min'])
+        T['s_tth'].set('%.1f min' % s['work_min'] + ('' if s['work_pct'] is None else ' · %.0f %%' % s['work_pct']))
         T['s_idle'].set('%.1f min' % s['idle_min'], AMBER if s['idle_min'] > 0.2 * max(s['work_min'], 1.0) else TXT)
 
     def _build_table(self, body):
@@ -659,7 +673,7 @@ class App(tk.Tk):
         self._fill_advice(st)
         self._fill_fuel(st, width, price)
         if d:   # sin datos se conserva lo último, como el resto de paneles
-            self._fill_harvest(self.harvest.update(d, time.monotonic()))
+            self._fill_harvest(self.harvest.update(d, time.monotonic()), d)
         self._draw_chart(st, width)
         self._draw_protection(st)
         self._fill_table(st, width)
