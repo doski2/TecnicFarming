@@ -102,8 +102,9 @@ comportamiento óptimo para ambos porque **la distribución de carga es idéntic
 ## 5. Cuándo se calculan estos campos
 
 En el pipeline actual, `tireLoadKN` se captura en **`captureWheelData()`** de
-`SHTelemetry_Extensions.lua` (PASO 5). Los tres campos derivados se calcularán en el **backend
-Node.js** al momento de guardar el JSONL, sin necesidad de modificar el Lua:
+`SHTelemetry_Extensions.lua` (PASO 5). Los tres campos derivados los calcula el grabador de la GUI
+(`SessionRecorder.build_sample` en `Scripts/telemetry_source.py`) al guardar el JSONL, sin necesidad
+de modificar el Lua (antes lo hacía el backend Node, retirado el 2026-11-20):
 
 ```js
 ```

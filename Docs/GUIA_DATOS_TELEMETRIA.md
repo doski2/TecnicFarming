@@ -2,13 +2,13 @@
 
 > Referencia de todos los campos grabados en los archivos `.jsonl` de sesión.
 > Origen de datos: **SHTelemetry mod (Lua)** → **GUI de escritorio** (`Scripts/telemetry_source.py`)
-> o **backend Node.js** → `Data/sessions/`
+> → `Data/sessions/` (el backend Node, que grababa lo mismo, se retiró el 2026-11-20)
 
 ---
 
 ## ¿Cómo se genera cada archivo?
 
-La GUI (modo local) o el backend graban **1 muestra por segundo**, con el mismo formato:
+La GUI graba **1 muestra por segundo**:
 
 - **Trabajo en campo:** implemento bajado, tipo de trabajo reconocido y el vehículo en
   movimiento (empieza a grabar a ≥ 0,5 km/h y no para hasta bajar de 0,2 km/h, para que una máquina casi
@@ -107,9 +107,12 @@ velocidad
 | `wheelSlipRL` | %      | `1.6`   | Deslizamiento longitudinal de la rueda trasera izquierda (Rear-Left). Dato de MoreRealistic. |
 | `wheelSlipRR` | %      | `1.2`   | Deslizamiento longitudinal de la rueda trasera derecha (Rear-Right).                         |
 
-Calculado desde `mrLastLongSlip` de MR_WheelPhysics × 100. Solo ruedas 3 y 4 (traseras). Las
-delanteras no se graban porque en tractores/cosechadoras rara vez son directrices de tracción en
-campo.
+Calculado desde `mrLastLongSlip` de MR_WheelPhysics × 100 y acotado a 0–100. Solo ruedas 3 y 4
+(traseras).
+
+| Campo  | Unidad | Ejemplo | Descripción                                                                                                                                                                                                                                                                                              |
+| ------ | ------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `slip` | %      | `7.2`   | Patinaje de las ruedas motrices con la definición única `efficiency_core.slip_percent` (D5): el de MR (`mrAvgDrivenWheelsSlip`) o, si no llega, la media de las traseras; 0 por debajo de 1 km/h. Desde el 2026-11-20; el historial lo usa y, en muestras anteriores, cae a la media de `wheelSlipRL/RR` |
 
 #### Cómo interpretar el slip
 
@@ -120,7 +123,7 @@ campo.
 
 ### Masas y distribución de carga en ejes
 
-Estos campos se calculan en el backend a partir de los datos de carga de neumáticos de MoreRealistic
+Estos campos los calcula el grabador (`SessionRecorder.build_sample`) a partir de los datos de carga de neumáticos de MoreRealistic
 (`mrLastTireLoadS` de cada rueda, en kN).
 
 | Campo            | Unidad    | Ejemplo  | Descripción                                                                                                                                                                                                                                                |
@@ -135,7 +138,7 @@ Estos campos se calculan en el backend a partir de los datos de carga de neumát
 > θ:
 >
 > - Fuerza normal total ≈ m×g×cos(θ) (estática)
-> - El backend divide por 9,81: `totalMassT` ≈ m×cos(θ)
+> - El grabador divide por 9,81: `totalMassT` ≈ m×cos(θ)
 >
 > En pendientes suaves (0-10°) el efecto es pequeño (cos(7°) = 0,993), pero los efectos dinámicos de
 > aceleración/frenada y la transferencia de carga longitudinal pueden amplificar la diferencia
@@ -160,16 +163,16 @@ pendiente y la dinámica del terreno, **no** una variación de masa real del veh
 
 | Indicador                  | Valor observado                 | ¿Correcto? | Nota                                                                                                                                                                                                                              |
 | -------------------------- | ------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RPM constante 2200         | 2200 RPM                        | ✅         | RPM nominal de cosechadora. El motor de la MF 8570 corre a régimen fijo durante la cosecha.                                                                                                                                       |
-| Acelerador 22-25%          | 22.9 - 24.9%                    | ✅         | En cosechadoras CVT/powershift, el pedal controla la velocidad de avance, no el régimen del motor. 25% → ~3.5 km/h de avance.                                                                                                     |
-| Velocidad 3-3.7 km/h       | Normal                          | ✅         | Velocidad típica cosechando maíz con cabezal Capello Diamant 8.                                                                                                                                                                   |
-| Consumo 23-35 L/h          | Creciente                       | ✅         | Sube a medida que sube la carga del motor. Normal al aumentar el acelerador.                                                                                                                                                      |
-| Carga motor 38-75%         | Variable                        | ✅         | Oscila por cambios de terreno (pitch varía de -1.9° a -7.7°). Cuesta arriba = más carga.                                                                                                                                          |
-| totalMassT 18.36 → 15.09 t | Varía con el terreno            | ✅         | **No es masa real.** Es el peso dinámico sobre el suelo. Disminuye porque el campo se nivela (pitch va de -6,4° a -1,9°): menos pendiente = menos transferencia de carga al eje delantero y menor fuerza normal total registrada. |
-| frontAxleRatio 0.88 → 0.69 | Decrece al nivelarse el terreno | ✅         | En cuesta abajo el peso se transfiere al eje delantero (frontAxleRatio sube). Al nivelarse el campo, el reparto se equilibra y el ratio baja. Indicador fiable de distribución de CG.                                             |
-| Slip 0-4.5%                | Picos puntuales                 | ✅         | Terreno de campo (FIELD). El pico de 4.5% en ts=1775928451 es momentáneo (RL=0.5, RR=4.5) — bache o zona blanda.                                                                                                                  |
-| Pitch -1.9° a -7.7°        | Negativo = cuesta abajo         | ✅         | El campo 13 tiene una pendiente pronunciada. El motor trabaja más cuando el pitch es más negativo (pendiente aumenta resistencia al cabezal).                                                                                     |
-| transmissionType "manual"  | —                               | ✅         | El MF 8570 en MR está configurado como transmisión directa powershift (isAutomatic=false en FS25). No es CVT hidrostática.                                                                                                        |
+| RPM constante 2200         | 2200 RPM                        | ✅          | RPM nominal de cosechadora. El motor de la MF 8570 corre a régimen fijo durante la cosecha.                                                                                                                                       |
+| Acelerador 22-25%          | 22.9 - 24.9%                    | ✅          | En cosechadoras CVT/powershift, el pedal controla la velocidad de avance, no el régimen del motor. 25% → ~3.5 km/h de avance.                                                                                                     |
+| Velocidad 3-3.7 km/h       | Normal                          | ✅          | Velocidad típica cosechando maíz con cabezal Capello Diamant 8.                                                                                                                                                                   |
+| Consumo 23-35 L/h          | Creciente                       | ✅          | Sube a medida que sube la carga del motor. Normal al aumentar el acelerador.                                                                                                                                                      |
+| Carga motor 38-75%         | Variable                        | ✅          | Oscila por cambios de terreno (pitch varía de -1.9° a -7.7°). Cuesta arriba = más carga.                                                                                                                                          |
+| totalMassT 18.36 → 15.09 t | Varía con el terreno            | ✅          | **No es masa real.** Es el peso dinámico sobre el suelo. Disminuye porque el campo se nivela (pitch va de -6,4° a -1,9°): menos pendiente = menos transferencia de carga al eje delantero y menor fuerza normal total registrada. |
+| frontAxleRatio 0.88 → 0.69 | Decrece al nivelarse el terreno | ✅          | En cuesta abajo el peso se transfiere al eje delantero (frontAxleRatio sube). Al nivelarse el campo, el reparto se equilibra y el ratio baja. Indicador fiable de distribución de CG.                                             |
+| Slip 0-4.5%                | Picos puntuales                 | ✅          | Terreno de campo (FIELD). El pico de 4.5% en ts=1775928451 es momentáneo (RL=0.5, RR=4.5) — bache o zona blanda.                                                                                                                  |
+| Pitch -1.9° a -7.7°        | Negativo = cuesta abajo         | ✅          | El campo 13 tiene una pendiente pronunciada. El motor trabaja más cuando el pitch es más negativo (pendiente aumenta resistencia al cabezal).                                                                                     |
+| transmissionType "manual"  | —                               | ✅          | El MF 8570 en MR está configurado como transmisión directa powershift (isAutomatic=false en FS25). No es CVT hidrostática.                                                                                                        |
 
 ---
 
@@ -186,24 +189,24 @@ Los envía `SHTelemetry_Extensions.lua` (`captureContextData`) y `SHTelemetry.lu
 Todos van con `pcall`: si el juego no
 los ofrece llegan a 0.
 
-| Campo               | Unidad | Qué es                                                                                                            |
-| ------------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
-| `speedLimit`        | km/h   | Límite efectivo de velocidad (vehículo + herramientas; con MR también el recorte de cosechadoras). 0 = sin límite |
-| `fieldId`           | —      | Número de campo bajo el vehículo (`farmland.field:getId()`); 0 si no hay campo                                    |
-| `farmlandId`        | —      | Parcela bajo el vehículo                                                                                          |
-| `workWidth`         | m      | Ancho de trabajo de las herramientas enganchadas (marcas de IA y áreas de trabajo)                                |
-| `fuelPricePerLiter` | €/L    | Precio del gasoil que cobra el juego                                                                              |
-| `fuelUsageSetting`  | 1-3    | Ajuste de consumo de la partida (en MR: 1 = ×0,5, 2 = real, 3 = ×2,5)                                             |
-| `cargoMassT`        | t      | Masa transportada (todo lo que no es combustible, en el vehículo y sus remolques)                                 |
-| `cargoPct`          | %      | Ocupación de la capacidad de carga                                                                                |
-| `cargoLiters`       | L      | Litros transportados                                                                                              |
-| `cargoCapacityL`    | L      | Capacidad de carga total                                                                                          |
-| `tankMassT`         | t      | Grano en el depósito de la propia cosechadora (N19; no cuenta en `cargo*`). 0 si no es cosechadora (2026-11-07)    |
-| `tankPct`           | %      | Ocupación del depósito de la cosechadora                                                                          |
-| `tankLiters`        | L      | Litros de grano en el depósito de la cosechadora                                                                  |
-| `tankCapacityL`     | L      | Capacidad del depósito (> 0 solo en cosechadoras; la GUI activa el modo cosechadora con esto)                      |
+| Campo               | Unidad | Qué es                                                                                                                          |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `speedLimit`        | km/h   | Límite efectivo de velocidad (vehículo + herramientas; con MR también el recorte de cosechadoras). 0 = sin límite               |
+| `fieldId`           | —      | Número de campo bajo el vehículo (`farmland.field:getId()`); 0 si no hay campo                                                  |
+| `farmlandId`        | —      | Parcela bajo el vehículo                                                                                                        |
+| `workWidth`         | m      | Ancho de trabajo de las herramientas enganchadas (marcas de IA y áreas de trabajo)                                              |
+| `fuelPricePerLiter` | €/L    | Precio del gasoil que cobra el juego                                                                                            |
+| `fuelUsageSetting`  | 1-3    | Ajuste de consumo de la partida (en MR: 1 = ×0,5, 2 = real, 3 = ×2,5)                                                           |
+| `cargoMassT`        | t      | Masa transportada (todo lo que no es combustible, en el vehículo y sus remolques)                                               |
+| `cargoPct`          | %      | Ocupación de la capacidad de carga                                                                                              |
+| `cargoLiters`       | L      | Litros transportados                                                                                                            |
+| `cargoCapacityL`    | L      | Capacidad de carga total                                                                                                        |
+| `tankMassT`         | t      | Grano en el depósito de la propia cosechadora (N19; no cuenta en `cargo*`). 0 si no es cosechadora (2026-11-07)                 |
+| `tankPct`           | %      | Ocupación del depósito de la cosechadora                                                                                        |
+| `tankLiters`        | L      | Litros de grano en el depósito de la cosechadora                                                                                |
+| `tankCapacityL`     | L      | Capacidad del depósito (> 0 solo en cosechadoras; la GUI activa el modo cosechadora con esto)                                   |
 | `isThreshing`       | bool   | Solo cosechadoras: `getIsTurnedOn()` (trillando). `false` con el cabezal bajado = no es trabajo. Pendiente de verificar en FS25 |
-| `hasFuel`           | bool   | `false` si el vehículo no tiene depósito de diésel (eléctricos, mods); la GUI no avisa de combustible (2026-11-05) |
+| `hasFuel`           | bool   | `false` si el vehículo no tiene depósito de diésel (eléctricos, mods); la GUI no avisa de combustible (2026-11-05)              |
 
 Desde el 2026-11-05 `captureContextData` se recalcula como mucho cada 500 ms (caché en `SHTelemetry.Context.contextCache`,
 se invalida al cambiar de vehículo): `fieldId`, `workWidth`, `cargo*` y `fuelPricePerLiter` pueden llegar con hasta 0,5 s de
@@ -211,4 +214,34 @@ retraso. Campos retirados del mod ese día porque nadie los leía: `targetRpm` y
 (`vehicleOperatingTime`, en ms, se mantiene).
 
 Las muestras `.jsonl` incluyen además `cargoMassT`, `cargoPct` y `speedLimit`. «Cargado» = ≥ 10 % de
-la capacidad o ≥ 1 t.
+la capacidad o ≥ 1 t. Las de cosechadora añaden `tankMassT` y `workWidth`.
+
+## Campos de la sembradora (modo siembra, 2026-11-20)
+
+Los envía `SHTelemetry_Extensions.lua` (`computeSowingData`, dentro de la caché de 500 ms). Sin
+sembradora valen 0 o `""`. Todo sale de `SowingMachine.lua` del SDK. **Pendiente de verificar en
+FS25.**
+
+| Campo               | Unidad | Qué es                                                                                                                                          |
+| ------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `seedLiters`        | L      | Semilla en la tolva de la sembradora más las fuentes con semilla (`spec.fillTypeSources`, p. ej. una tolva delantera)                           |
+| `seedCapacityL`     | L      | Capacidad de esas tolvas (> 0 activa el modo siembra en la GUI)                                                                                 |
+| `seedPct`           | %      | Ocupación                                                                                                                                       |
+| `seedFruitType`     | —      | Cultivo elegido en la sembradora (`WHEAT`…); el grabador lo usa como `cropType`                                                                 |
+| `seedRateLHa`       | L/ha   | Dosis nominal: `seedUsagePerSqm × 10000 × seedUsageScale × (1 + daño × DAMAGED_USAGE_INCREASE)`. Con Precision Farming la real cambia por zonas |
+| `seedPricePerLiter` | €/L    | Precio de la semilla en el juego                                                                                                                |
+| `fertLiters`        | L      | Abono en el depósito de una sembradora-abonadora (`spec_fertilizingSowingMachine`); 0 si no lo es                                               |
+| `fertCapacityL`     | L      | Capacidad del depósito de abono                                                                                                                 |
+| `fertPct`           | %      | Ocupación del abono                                                                                                                             |
+| `fertPricePerLiter` | €/L    | Precio del abono que lleva                                                                                                                      |
+| `fieldAreaHa`       | ha     | Superficie del campo bajo el vehículo (`Field.areaHa`); también fuera del modo siembra                                                          |
+
+Las muestras `.jsonl` de siembra (`*_SOWER.jsonl`) añaden `seedLiters`, `seedRateLHa`, `workWidth` y,
+con abonadora, `fertLiters`. El histórico de siembra (`load_sowing_stats`) mide la dosis real con lo
+que baja la tolva entre muestras consecutivas (las subidas son llenados) y la agrupa por campo,
+cultivo y sembradora.
+
+## Campos retirados
+
+- `vehicleComponents` (2026-11-20): velocidades, posición y cuaternión de cada componente físico a
+  30 Hz. Ni la GUI ni SimHub los usaban y eran la parte más pesada del JSON.

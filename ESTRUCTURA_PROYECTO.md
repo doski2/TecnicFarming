@@ -3,31 +3,56 @@
 ## Árbol
 
 ```text
+TecnicFarming/
+├── SHTelemetry/                 Mod de FS25 (Lua): captura la telemetría y la escribe en la pipe
+│   ├── SHTelemetry.lua          Motor, marchas, consumo, JSON y pipe
+│   └── SHTelemetry_Extensions.lua  Posición, apero, ruedas (MR), campo, cargas, cosecha y siembra
+├── Scripts/
+│   ├── efficiency_gui.py        GUI tkinter (una pantalla; se abre en el 2.º monitor)
+│   ├── efficiency_core.py       Cálculos: puntuación, velocidad, protección, historial, cosecha, siembra
+│   ├── telemetry_source.py      Servidor de la pipe, normalización, grabación y log de validación
+│   ├── mock_telemetry.py        Simulador del mod para probar sin juego
+│   └── test_*.py                Tests (unittest)
+├── Data/
+│   ├── efficiency_config.json   Ajustes manuales por herramienta (ancho, velocidad máx.) y precio
+│   ├── sessions/                Sesiones grabadas (no se versionan)
+│   └── logs/                    Logs de validación (no se versionan)
+├── Docs/                        Guías (índice en Docs/README.md)
+├── start_eficiencia.bat         Abre la GUI
+├── start_with_mock.bat          GUI + simulador
+├── run_tests.bat                Tests
+└── install.bat                  Comprueba Python y tkinter
 ```
 
 ## Flujo de datos
 
 ```text
+FS25 + MoreRealistic
+   │  SHTelemetry (Lua, ~30 Hz; contexto a 2 Hz)
+   ▼
+\\.\pipe\SHTelemetry  (una línea JSON por muestra)
+   │
+   ▼
+telemetry_source.py ── Normalizer (fusiona) ── SessionRecorder (1 muestra/s) ──► Data/sessions/*.jsonl
+   │                                         └─ ValidationLog ──────────────────► Data/logs/*.log
+   ▼
+efficiency_gui.py ── efficiency_core.py (análisis en vivo, HarvestTracker, SowingTracker)
+   ▲
+   └── historial: load_history / load_harvest_stats / load_sowing_stats (Data/sessions)
 ```
 
-Solo un programa puede tener la pipe (la GUI en modo local o el backend). Con `--source auto` la GUI
-prueba primero la pipe y, si está
-ocupada, lee del backend.
+La GUI es el **único** servidor de la pipe y el único grabador (el backend Node se retiró el
+2026-11-20). Solo puede haber una GUI abierta a la vez.
 
 ## Qué se graba
 
-Una muestra por segundo, con el mismo formato en la GUI y en el backend
-(`Data/sessions/<campo_N|sin_campo>/AAAA-MM-DD_vehiculo_TIPO.jsonl`):
+Una muestra por segundo (`Data/sessions/<campo_N|sin_campo>/AAAA-MM-DD_vehiculo_TIPO.jsonl`):
 
 - **Trabajo en campo:** apero bajado, en movimiento y con un tipo de implemento reconocido. Va a la
-
-  carpeta del campo (el detectado por el
-  mod o el elegido a mano).
-
+  carpeta del campo (el detectado por el mod o el elegido a mano). Las cosechadoras guardan además
+  la tolva (`tankMassT`) y las sembradoras la semilla y el abono (`seedLiters`, `fertLiters`).
 - **Transporte:** sin trabajar y a 3 km/h o más (también con el apero subido); `workType:
-
-  TRANSPORT`, siempre en `sin_campo`, con la carga
-  que llevan el vehículo y sus remolques para distinguir vacío y cargado.
+  TRANSPORT`, siempre en `sin_campo`, con la carga que llevan el vehículo y sus remolques.
 
 Campos: [GUIA_DATOS_TELEMETRIA.md](./Docs/GUIA_DATOS_TELEMETRIA.md).
 

@@ -93,7 +93,7 @@ Hay que investigar si el mod MoreRealistic expone estos datos en Lua:
 | --------------- | ------------------------------------- | --------------------------------------------- |
 | `terrainHeight` | Altura del terreno en posición actual | `getTerrainHeightAtWorldPos()`                |
 | `soilDensity`   | Dureza/tipo de suelo                  | Inferido del patinaje vs carga                |
-| `slipZone`      | Zona de patinaje recurrente           | Calculado por backend: posX/Z + slip > umbral |
+| `slipZone`      | Zona de patinaje recurrente           | Calculado al grabar: posX/Z + slip > umbral |
 | `fieldMesh`     | Malla de desnivel                     | Grid de altura muestreada durante trabajos    |
 
 La **malla del terreno** se construye acumulando puntos `{posX, posZ, height, slip}` durante el
@@ -253,7 +253,7 @@ Si `margenHoras < 1` → **"Justo, acelera"** (ámbar)
 | ¿Hay diferencias de comportamiento entre marcas de neumáticos en el juego? | 🔍 Por investigar                                    |
 | ¿`FieldUtil.getFieldAtWorldPosition()` funciona dentro de SHTelemetry?     | 🔍 Por verificar                                     |
 | ¿Cuánta memoria ocupa 1 sesión de 8h a 1 muestra/s?                        | ~28MB (estimado) — aceptable                         |
-| ¿El script Python corre con los datos del servidor o del cliente?          | Del servidor (Node.js lee el pipe, guarda el .jsonl) |
+| ¿El script Python corre con los datos del servidor o del cliente?          | De la GUI (lee la pipe y guarda el .jsonl; el backend Node se retiró el 2026-11-20) |
 
 ---
 
@@ -265,7 +265,7 @@ Si `margenHoras < 1` → **"Justo, acelera"** (ámbar)
 
   `implementWorking`)
 
-- [x] Guardar `.jsonl` en el backend Node.js — subcarpetas `campo_N/`
+- [x] Guardar `.jsonl` (hoy lo hace la GUI) — subcarpetas `campo_N/`
 - [x] Selección manual de campo (selector 1–99, auto-detect pendiente con `FieldUtil`)
 - [x] Campo incluido en cada muestra + en el nombre del archivo
 - [x] `accelerator` incluido en cada muestra del JSONL

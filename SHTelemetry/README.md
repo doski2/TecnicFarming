@@ -3,8 +3,9 @@
 ## 📋 Descripción
 
 SHTelemetry es un mod para Farming Simulator 2025 que captura datos de telemetría en tiempo real del
-vehículo y los envía a través de una Named Pipe (Windows) para ser procesados por el backend Node.js
-y visualizados en la GUI de eficiencia (`start_eficiencia.bat`).
+vehículo y los envía a través de una Named Pipe (Windows) a la GUI de eficiencia
+(`start_eficiencia.bat`), que los analiza y graba. El backend Node.js que hacía de intermediario se
+retiró el 2026-11-20.
 
 **Versión actual:** 2.2
 **Estado:** ✅ Producción
@@ -50,9 +51,10 @@ y visualizados en la GUI de eficiencia (`start_eficiencia.bat`).
 4. **Inicia la GUI** (crea la pipe y recibe los datos)
 
    ```bat
+   start_eficiencia.bat
    ```
 
-   Alternativa con backend Node: `start.bat` (solo un programa puede tener la pipe).
+   Solo puede haber un programa escuchando en la pipe (la GUI).
 
 ## 📊 Cómo funciona
 
@@ -66,7 +68,7 @@ y visualizados en la GUI de eficiencia (`start_eficiencia.bat`).
 1. **Cada 10ms** el mod captura datos del vehículo
 2. **Serializa** a JSON
 3. **Envía** a Named Pipe
-4. **La GUI (o el backend) lee** la línea y la normaliza
+4. **La GUI lee** la línea y la normaliza
 5. **La GUI calcula y dibuja**, y graba la muestra cada segundo
 
 ## 🔧 Configuración
@@ -102,10 +104,11 @@ y visualizados en la GUI de eficiencia (`start_eficiencia.bat`).
 Desde la raíz del proyecto TecnicFarming:
 
 ```bat
+start_with_mock.bat siembra
 ```
 
-Inicia un simulador que crea la Named Pipe y envía telemetría falsa. Luego arranca el backend con
-`npm start`.
+Abre la GUI y un simulador (`Scripts/mock_telemetry.py`) que se conecta a la pipe como lo haría este
+mod y envía telemetría falsa (escenarios `ciclo`, `siembra`, `trabajo`, `cosecha`, `transporte`).
 
 ### Debugging
 
@@ -128,15 +131,13 @@ Documentación del proyecto TecnicFarming:
 ### "La telemetría no aparece en la GUI"
 
 1. ¿Está el mod activado en el gestor de mods?
-2. ¿Está abierta la GUI (`start_eficiencia.bat`) o el backend (`start.bat`)? Solo uno de los dos
-
-   puede tener la pipe.
+2. ¿Está abierta la GUI (`start_eficiencia.bat`)? Solo puede haber una abierta.
 
 3. ¿La barra superior de la GUI dice «FS25 en vivo»? Si dice «Esperando a FS25», espera ~10 s: el
 
    mod reintenta la conexión.
 
-4. Verifica los logs en F10 (consola del juego) y, si usas el backend, en `Dashboard/backend/logs/`
+4. Verifica los logs en F10 (consola del juego) y el último `Data/logs/validacion_*.log`
 
 ### "spec_moreRealistic es nil"
 
@@ -146,9 +147,8 @@ Documentación del proyecto TecnicFarming:
 
 ### "Error: EPIPE o escritura a pipe fallida"
 
-- El servidor Node.js no está corriendo
-- O la Named Pipe no fue creada correctamente
-- Reinicia el juego y el servidor
+- La GUI no está abierta (es quien crea la Named Pipe) o se cerró
+- El mod suelta la pipe y reintenta la conexión cada ~10 s: abre la GUI y espera
 
 ## 🤝 Soporte
 
@@ -159,7 +159,7 @@ Para reportar bugs o sugerir features:
    - Versión del juego
    - Mods instalados
    - Logs (F10 en juego)
-   - Logs del servidor (`npm start`)
+   - El último `Data/logs/validacion_*.log`
 
 ## 📝 Licencia
 

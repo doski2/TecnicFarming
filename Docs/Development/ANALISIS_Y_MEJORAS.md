@@ -1,8 +1,8 @@
 # Análisis del proyecto: pendientes, duplicados y mejoras
 
 Análisis original: 2026-10-20 (`d2ee0a7`) · revisiones 2026-10-22 (`fe04116`), 2026-10-31
-(`8a214da`) y **2026-11-04 (`511ad95` + cambios sin commitear; incluye las sesiones de validación del
-2026-11-03 y 2026-11-04)**.
+(`8a214da`), 2026-11-04 (`511ad95`; incluye las sesiones de validación del 2026-11-03 y 2026-11-04) y
+**2026-11-20 (rama `trabajo-2026-11-20`: modo siembra, backend Node retirado y fase 3)**.
 
 **Este documento solo contiene lo que sigue abierto.** El 2026-10-31 se eliminó todo lo ya
 corregido, se fusionaron las entradas repetidas
@@ -12,8 +12,8 @@ completo está en git:
 porque cambian con cada edición: se citan
 archivos y funciones.
 
-Alcance: mod Lua (`SHTelemetry/`), backend Node (`Dashboard/backend/`), scripts y GUI Python
-(`Scripts/`), tests, `.bat` y estructura del repo.
+Alcance: mod Lua (`SHTelemetry/`), scripts y GUI Python (`Scripts/`), tests, `.bat` y estructura del
+repo. El backend Node (`Dashboard/backend/`) se retiró el 2026-11-20.
 
 Leyenda: 🔴 alta (datos incorrectos / pérdida de datos) · 🟠 media · 🟡 baja · **[confirmado]** = visto
 en el código o con tests ·
@@ -101,6 +101,47 @@ ese remolque saldrá «vacío».
   `BACKEND_PORT`, `LOG_*`,
 `NAMED_PIPE_TIMEOUT`, `SOCKET_IO_PATH`, `SOCKET_IO_NAMESPACE`, `CORS_ORIGIN`…); cambiar a `33` y
 limpiar el resto.
+
+---
+
+## Cambios del 2026-11-20 (sin juego; decisiones del usuario de ese día)
+
+Decisiones (§10): **se retira el backend Node**; SimHub no usa `vehicleComponents`, así que **se quita
+del mod**; la GUI se abre en el **segundo monitor**. Prioridad: modo siembra y después la fase 3.
+
+- **Modo siembra (pendiente.txt #14).** Lua: `computeSowingData` (en la caché de 500 ms) envía
+  `seedLiters/seedCapacityL/seedPct` (tolva propia y `spec.fillTypeSources[seedFillType]`, p. ej.
+  una tolva delantera), `seedFruitType`, `seedRateLHa` (nominal, misma cuenta que
+  `SowingMachine:onEndWorkAreaProcessing`), `seedPricePerLiter`, `fert*` en sembradoras-abonadoras y
+  `fieldAreaHa` (`Field.areaHa`). Python: `SowingTracker` (dosis real medida con lo que baja la tolva
+  en una ventana de 0,05 ha; con Precision Farming la dosis cambia por zonas, `ExtendedSowingMachine`),
+  semilla y abono para N ha / N min, aviso si no llega para acabar el campo y €/ha (semilla + abono +
+  gasoil); histórico `load_sowing_stats` / `select_sowing_stats` por campo, cultivo y sembradora;
+  panel «Siembra» en la GUI. Probado con objetos simulados en Lua puro, tests y el simulador.
+  **A verificar en FS25** (ver `pendiente.txt`).
+- **Decisión:** la semilla de la sembradora **sí** cuenta en `cargo*` (a diferencia de la tolva de la
+  cosechadora, N19): de camino al campo con la tolva llena el tractor va cargado de verdad.
+- **D13 cerrado:** fuera `Dashboard/backend`, `start.bat`, `stop_dashboard.bat` y el simulador de
+  Node. `telemetry_source.py` es la única normalización y el único grabador. Simulador nuevo en
+  Python (`Scripts/mock_telemetry.py`; escenarios siembra, trabajo, cosecha, transporte y ciclo).
+  Con esto desaparecen §5, B12d/e/f/g, N11-N14 y D11 (la carpeta `Tests/` ya no existe).
+- **D7 cerrado:** el payload usa los nombres del mod (`rpm`, `fuelUsage`, `fuelLevel`, `gearName`).
+  Fuera `engineSpeed`, `fuelUsagePerHour`, `fuelLiters`, `currentGear`, `motorTorque`, `powerHP` e
+  `isConnected`; el Normalizer ya no inventa 20 °C ni 100 % de depósito cuando falta el dato.
+- **D5 cerrado:** `efficiency_core.slip_percent` es la única definición (acotada a 0–100; antes un
+  `longSlip` > 1 se leía como porcentaje). El grabador guarda `slip` con ella y el historial la usa
+  (`sample_slip`; las muestras antiguas caen a la media de `wheelSlipRL/RR`).
+- **D14 cerrado:** `TRACCION_RUEDAS.md` usa los umbrales del código (65–85 % óptima, aviso 92 %,
+  sobrecarga 100 %).
+- **L3 y N4:** `vehicleComponents` retirado del Lua. N4 queda mitigado: ya no hay consola de Node que
+  se pueda pausar y la GUI lee la pipe en un hilo propio (falta medirlo en juego).
+- **Punto 12:** la GUI se abre maximizada en el monitor 2 (`--monitor N` o `TF_MONITOR`; si no hay
+  segundo monitor, en el principal). Detecta los monitores con `EnumDisplayMonitors`.
+- `.env` (pendiente.txt #7) ya no aplica: nadie lo lee. La carpeta local `Dashboard/` (con
+  `node_modules` y `.env`) está ignorada en git y se puede borrar a mano.
+
+**Tests (2026-11-20):** Python 149 (eficiencia, cosecha, siembra) + 46 (fuente local) = 195 con
+`run_tests.bat`.
 
 ---
 
@@ -196,9 +237,8 @@ equipo): solo está revisado a mano.
 remolque (N2, N8, V1, transporte, N19 y N20; ver «Sesión de validación en FS25») y, con FS25, N3 (posición de
 ruedas). Después, la fase 3 (una sola verdad: D13 primero).
 
-**Comandos útiles:** `run_tests.bat` (suite completa), `cd Dashboard/backend && npm test`, `python
-Scripts/test_telemetry_source.py`,
-`python Scripts/test_efficiency_core.py`.
+**Comandos útiles:** `run_tests.bat` (suite completa), `python Scripts/test_telemetry_source.py`,
+`python Scripts/test_efficiency_core.py`, `start_with_mock.bat siembra` (GUI + simulador).
 
 ---
 
@@ -209,7 +249,7 @@ Scripts/test_telemetry_source.py`,
 | ID  | Sev. | Estado        | Dónde                                               | Problema y arreglo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | --- | ---- | ------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | N3  | 🟠   | [a verificar] | `SHTelemetry_Extensions.lua` (`captureWheelData`)   | La posición de la rueda se asume por índice (`wheels[1..4]` = FL, FR, RL, RR). Con ruedas gemelas, 6+ ruedas u otro orden, «trasera» puede ser una delantera; el grabador usa `wt[3]`/`wt[4]` como traseras para el patinaje y `wt[1..4]` para la carga por eje. **Arreglo:** calcular la posición con la coordenada local del nodo de la rueda respecto a `rootNode`.                                                                                                                                            |
-| N4  | 🟠   | [a verificar] | `SHTelemetry.lua` (escritura al pipe) · `start.bat` | La escritura al pipe es síncrona: en Windows, hacer clic en la consola `cmd /k npm start` (QuickEdit) **pausa** Node; si deja de leer, el buffer del pipe se llena y `write` puede bloquear el hilo de FS25. El payload es grande por `vehicleComponents` (§3). **Arreglo:** quitar `vehicleComponents` o enviarlo a menor frecuencia, desactivar QuickEdit al lanzar y documentarlo. La GUI en modo local lee en un hilo propio y no tiene este problema. Prueba: pausar la consola 10 s con el juego en marcha. |
+| N4  | 🟡   | [mitigado 2026-11-20] | `SHTelemetry.lua` (escritura al pipe) | La escritura al pipe es síncrona: si el lector deja de leer, el buffer se llena y `write` puede bloquear el hilo de FS25. Ya no hay consola de Node que se pueda pausar (backend retirado), la GUI lee en un hilo propio y `vehicleComponents` (la parte más pesada del JSON) se quitó. Queda medirlo en juego. |
 | N19 | 🟡   | [decisión]    | `SHTelemetry.lua` (`cargoPct`, `cargoMassT`) | En cosechadoras `cargoPct` cuenta su propio depósito de grano (39 % → 65 % en la sesión del 2026-11-03). Decidir si es lo deseado o si hay que separar «carga propia» de «carga de remolque». |
 | N20 | 🟡   | [a verificar] | `SHTelemetry.lua` (`fuelPricePerLiter`) | Llegó 2,70 en la sesión del 2026-11-03: contrastarlo con el precio del gasoil que muestra el juego. |
 
@@ -217,10 +257,6 @@ Scripts/test_telemetry_source.py`,
 
 | ID         | Dónde                            | Problema                                                                                                                                                                                                                                                                                                          |
 | ---------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| B12d       | `telemetry.js` (`tractorDamage`) | Un valor exactamente `1` se interpreta como 1 % y no como 100 % (heurística `>0 && <1`).                                                                                                                                                                                                                          |
-| B12e       | `telemetry.js` (`handleData`)    | `chunk.toString()` puede partir caracteres UTF-8 multibyte (usar `StringDecoder`/`setEncoding('utf8')`) y el `buffer` no tiene tope si nunca llega `\n`. El servidor de pipe de Python (`telemetry_source.py`) ya trabaja con bytes y limita el buffer.                                                           |
-| B12f + N11 | `telemetry.js`                   | Sin handler de `'close'`; con dos clientes `currentClient` se pisa y un `end` viejo marca desconectado al nuevo. Al desconectarse el pipe, `currentData` conserva los últimos valores y el handler `error` no resetea `_massEma`. **Arreglo:** una función `_onDisconnect()` común para `end`, `error` y `close`. |
-| B12g       | `telemetry.js`                   | `_lastLogMs` es global: al cambiar de archivo o de campo se pierde hasta 1 s de muestra.                                                                                                                                                                                                                          |
 | B12m       | `SHTelemetry/modDesc.xml`        | `version` sigue en `1.0.0.0` (`pluginVersion` es 2.2) y `iconFilename simhub.dds` apunta a un archivo inexistente (`*.dds` está en `.gitignore`).                                                                                                                                                                 |
 
 ### Lua (limpieza y robustez)
@@ -234,7 +270,7 @@ Relacionado con `pendiente.txt` #1 («revisar los Lua para optimizar y eliminar 
 | V7  | 🟡   | **[hecho 2026-11-05, a verificar en FS25]** (se quitó `vehicleOperatingTimeText`; queda `vehicleOperatingTime` en ms) `Vehicle:getOperatingTimeText()` ya existe con el mismo formato; el Lua lo reimplementa y nadie lo usa. Sustituir o quitar.                                                                                                                                                 |
 | L1  | 🟡   | **[hecho 2026-11-05, a verificar en FS25]** (`logThrottled`, una vez cada 10-30 s por clave) Spam en el log del juego: `print` en cada tick («getMotor() retornó nil», «Motor no disponible…», «Error encoding telemetry», «Error en buildTelemetry») a 30 Hz. Limitar a una vez cada N segundos o al cambiar de estado.                                                 |
 | L2  | 🟡   | **[hecho 2026-11-05, a verificar en FS25]** (`hasFuel` en el Lua; `fuel_percent()` en `efficiency_core.py`, con test) Vehículos sin diésel: `getVehicleFuelLevelAndCapacity` devuelve `0, 0` y la GUI lo trata como depósito vacío. Enviar `hasFuel = false` y no avisar de combustible.                                                                                                          |
-| L3  | 🟡   | **[parcial 2026-11-05]** `captureContextData` ya se calcula cada 500 ms con caché; `vehicleComponents` sigue enviándose (depende de la decisión de §10). Costes por tick: `vehicleComponents` (posición, velocidades y quaternions de cada componente a ~30 Hz) que nadie usa, y `captureContextData` recorre `childVehicles` y sus `fillUnits` en cada tick (calcular a 1-2 Hz bastaría). Medir antes de optimizar.                 |
+| L3  | 🟡   | **[hecho 2026-11-20, a verificar en FS25]** `captureContextData` se calcula cada 500 ms con caché (2026-11-05) y `vehicleComponents` se retiró (2026-11-20). |
 
 ---
 
@@ -245,13 +281,13 @@ Relacionado con `pendiente.txt` #1 («revisar los Lua para optimizar y eliminar 
 | D1            | Cálculo de velocidad + marcha atrás               | `SHTelemetry.lua` (dos bloques)                                                                                                                             | Extraer `computeSpeed(vehicle)` y `computeAccelerator(...)`.                                                                                                                                                                                                        |
 | D2            | Captura de implemento vs. fallback de cosechadora | `captureImplData` y el bloque `attachedCutters` de `SHTelemetry_Extensions.lua`                                                                             | Reutilizar `captureImplData(cutter)`.                                                                                                                                                                                                                               |
 | D3 (hecho)    | Zonas ECO/ÓPTIMA de RPM                           | Lua `targetRpm` (con umbrales fijos 1400/1700/1800 rpm que no valen para todos los motores y que **nadie lee**)                                             | Borrar `targetRpm`; la GUI ya usa la banda de MR (`mrPowerBandMin/MaxRpm`) y el sobreconsumo por régimen.                                                                                                                                                           |
-| D5 (parcial)  | Patinaje calculado varias veces                   | `computeMrAvgDrivenWheelsSlip` (backend), `slip_percent` (`efficiency_core.py`), `Normalizer.payload` (`telemetry_source.py`) y `wheelSlipRL/RR` (grabador) | El Lua ya envía `mrAvgDrivenWheelsSlip`. Falta una única definición de «patinaje de ruedas motrices» (con tope 0–100) compartida por backend y GUI.                                                                                                                 |
-| D7            | Alias de campos                                   | `toClientPayload` duplica `rpm/engineSpeed`, `torque/motorTorque`, `engineLoad/motorLoad`…; `efficiency_core.py` lee `engineSpeed` o `rpm`                  | Elegir un nombre y migrar.                                                                                                                                                                                                                                          |
+| D5 (hecho)    | Patinaje calculado varias veces                   | `efficiency_core.slip_percent` (única, 2026-11-20) | Vista en vivo, grabador (`slip`) e historial (`sample_slip`) usan la misma definición, acotada a 0–100. |
+| D7 (hecho)    | Alias de campos                                   | — | 2026-11-20: el payload usa solo los nombres del mod (ver `PAYLOAD_TELEMETRIA.md`). |
 | D8            | `HARVESTING` y `HARVESTER`                        | `efficiency_core.py` (`SPEED_PROFILES`, `WORKING_TYPES`)                                                                                                    | `HARVESTING` es un nombre legado que el mod nunca envía; eliminarlo.                                                                                                                                                                                                |
-| D11 (parcial) | Tests en dos carpetas                             | `Tests/` en la raíz (solo `mock_telemetry_provider.js`, que no es un test) y `Dashboard/backend/Tests/`                                                     | Mover el simulador a `Scripts/` o `Dashboard/backend/` y dejar una sola carpeta de tests.                                                                                                                                                                           |
+| D11 (hecho)   | Tests en dos carpetas                             | — | 2026-11-20: con el backend se fue `Dashboard/backend/Tests/`; el simulador está en `Scripts/mock_telemetry.py`. Los tests viven en `Scripts/test_*.py`. |
 | D12           | Documentación solapada                            | `README.md`, `ESTRUCTURA_PROYECTO.md`, `Docs/README.md`, `SHTelemetry/README.md`, `Docs/GUIA_DATOS_TELEMETRIA.md`, `Docs/Setup/*`                           | Reescritos el 2026-10-31 para la GUI de escritorio. Queda revisar línea a línea `SHTelemetry/README.md`, `GUIA_DATOS_TELEMETRIA.md`, `IA_TELEMETRIA_INTELIGENTE.md` por si quedan datos obsoletos (`WEBSOCKET_INFO.md` ya se retiró).                                            |
-| **D13**       | Qué se graba y con qué formato                    | Backend (`recordKind`, `_logSample`, `parseData`, `toClientPayload`) y `Scripts/telemetry_source.py` (`SessionRecorder`, `Normalizer`)                      | Dos implementaciones del mismo contrato; hay tests de formato en cada lado, pero pueden divergir. **Propuesta:** `schemaVersion` + un test que alimente las dos con la misma entrada y compare la muestra resultante, o retirar el backend (pregunta abierta, §10). |
-| **D14**       | Umbral de «carga óptima»                          | `efficiency_core.py` (`LOAD_OPT_LO/HI` 65–85 %) y `TRACCION_RUEDAS.md` («Óptima 70–85 %»)                                                                   | Dos valores para el mismo concepto. Además, con MR el consumo es casi lineal con la carga (`mr-formulas-eficiencia`): no hay un «punto dulce», así que el 65–85 % es un margen de protección. Definir uno solo y alinear el documento.                              |
+| D13 (hecho)   | Qué se graba y con qué formato                    | `Scripts/telemetry_source.py` (`SessionRecorder`, `Normalizer`) | 2026-11-20: backend retirado; una sola implementación. Antes de cambiar el formato del `.jsonl`, añadir `schemaVersion` (§7.3). |
+| D14 (hecho)   | Umbral de «carga óptima»                          | `efficiency_core.py` y `TRACCION_RUEDAS.md` | 2026-11-20: el documento usa los umbrales del código (65–85 %) y explica que con MR es un margen de protección, no de ahorro. |
 
 ---
 
@@ -260,8 +296,8 @@ Relacionado con `pendiente.txt` #1 («revisar los Lua para optimizar y eliminar 
 - ~~`discoverAvailableSpecs` y el bloque `if false then … log(…)` de `SHTelemetry_Extensions.lua`
   (herramienta de depuración)~~ — retirados el 2026-11-05 (siguen en el historial de git).
 
-- `vehicleComponents` y datos que nadie usa (`money`, `mapTitle`…): mantener solo si SimHub los
-  necesita (ver L3 y §10).
+- ~~`vehicleComponents`~~ — retirado el 2026-11-20. Siguen datos que la GUI no usa (`money`,
+  `mapTitle`…): se mantienen por SimHub.
 
 - `iconFilename simhub.dds` (ver B12m).
 
@@ -275,18 +311,14 @@ Relacionado con `pendiente.txt` #1 («revisar los Lua para optimizar y eliminar 
 versiona o se añade a `.gitignore`. El borrado de `Data/campo_profiles.json` está pendiente de
 commitear.
 
-- `.env` local: cambiar `UPDATE_FREQUENCY_MS=16.66` a `33` y borrar las variables que el código ya no
-  lee (ver «Estado actual»).
-- Faltan `LICENSE` (package.json dice MIT) y `package.json` en la raíz para comandos únicos.
+- ~~`.env` local~~ — ya no lo lee nadie (backend retirado el 2026-11-20); la carpeta local
+  `Dashboard/` se puede borrar.
+- Falta `LICENSE` (el README dice MIT).
 
 ## 5. Seguridad y robustez del backend
 
-| ID  | Sev. | Dónde                        | Problema y arreglo                                                                                                                                                                                                                                                              |
-| --- | ---- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| N12 | 🟡   | `telemetry.js`               | `connectionRetryTimeout` no se declara en el constructor, y `ENOENT`/`EADDRINUSE` no reintentan nunca.                                                                                                                                                                          |
-| N13 | 🟡   | `server.js` · `telemetry.js` | `parseInt` en el servicio y en `LOG_EVERY`, `parseFloat` en el mensaje de arranque: con `16.66` se emite a 16 ms y se anuncia 16,66. `/api/config` devuelve cadena o número según el origen y nadie lo usa. Unificar en un `config.js` y borrar o usar `/api/config`. El nombre `SOCKET_IO_PORT` del puerto es un resto de Socket.io: renombrarlo a `PORT`, aceptando el antiguo un tiempo. |
-| N14 | 🟡  | `stop_dashboard.bat` · `start.bat` | Matan cualquier proceso que escuche en el puerto 8080 (`taskkill /F`) sin comprobar que sea el backend. **Arreglo:** guardar el PID al arrancar o comprobar que es `node.exe` con `server.js`. |
-| —   | 🟡  | `server.js`                        | `uncaughtException` solo registra y continúa: puede dejar el servicio en estado inconsistente. El logger no rota más allá de `debug.prev.log`.                                                 |
+Retirado con el backend el 2026-11-20 (N11-N14 y los menores ya no aplican). La GUI solo abre la Named
+Pipe local; no escucha en ningún puerto.
 
 ## 6. GUI de escritorio (`Scripts/efficiency_gui.py`)
 
@@ -311,16 +343,13 @@ commitear.
    (ver `TRACCION_RUEDAS.md`).
 
 3. **Esquema versionado del payload** (`schemaVersion`) y un contrato documentado (JSON Schema)
-   compartido por Lua, backend, mock, GUI y tests (ver D13).
+   compartido por Lua, simulador, GUI y tests.
 
-4. **Tests que faltan:** `server.js` (endpoints con `supertest`/`fetch`) y que el backend y
-   `telemetry_source.py` produzcan la misma muestra
-(D13). La GUI (`efficiency_gui.py`) no tiene tests automáticos: solo la lógica de
-`efficiency_core.py`.
+4. **Tests que faltan:** la GUI (`efficiency_gui.py`) no tiene tests automáticos (solo la lógica de
+   `efficiency_core.py`). `pick_monitor` se podría cubrir con un test.
 
-5. **Linting/CI:** `ruff` (Python), ESLint (backend), `luacheck` (Lua; además serviría de
-   comprobación sintáctica del mod, que hoy no se puede
-ejecutar aquí) y un workflow de GitHub Actions equivalente a `run_tests.bat` (la parte de la pipe
+5. **Linting/CI:** `ruff` (Python), `luacheck` (Lua; hoy hay `luac -p` en el equipo para la
+   sintaxis) y un workflow de GitHub Actions equivalente a `run_tests.bat` (la parte de la pipe
 solo corre en Windows).
 
 6. **Datos que aportaría MR y hoy no se envían:** fuerza de tiro del implemento (`mrLastForce`),
@@ -366,13 +395,8 @@ siguen idénticas).
 
 ## 10. Preguntas abiertas
 
-- ¿Se retira también todo el backend Node? La GUI en modo local ya lee la pipe y graba
-  (`telemetry_source.py`): cerraría D13 y casi toda la
-sección 5, a cambio de perder el modo `--source http` y el simulador
-(`Tests/mock_telemetry_provider.js` necesita un servidor de pipe).
-
-- ¿Se usa `vehicleComponents` o algún otro dato «extra» desde SimHub? Si no, se puede quitar del
-  mod.
+Respondidas el 2026-11-20: el backend Node **se retira** y `vehicleComponents` **se quita** (SimHub no
+lo usa).
 
 - ¿`Data/efficiency_config.json` debe versionarse o es solo local? (ver §4)
 - ¿Se mantiene compatibilidad sin MoreRealistic o el proyecto lo da por obligatorio? Hoy la GUI y
@@ -382,8 +406,8 @@ sección 5, a cambio de perder el modo `--source http` y el simulador
 
 ## Comprobado y correcto (no hace falta tocar)
 
-- `isInVehicle=false` limpia el estado antes de grabar y `isRecording` viene del backend (única
-  fuente de verdad).
+- `isInVehicle=false` limpia el estado antes de grabar e `isRecording` lo calcula el grabador
+  (`SessionRecorder`, única fuente de verdad).
 
 - `getGearInfoToDisplay()`: el orden de los 10 valores coincide con el Lua.
   `getTotalMass(onlyGivenVehicle)`: `true` = solo el vehículo,
@@ -421,10 +445,10 @@ Las sembradoras fijan
 
 | Fase                        | Contenido                                                             | Esfuerzo                 |
 | --------------------------- | --------------------------------------------------------------------- | ------------------------ |
-| 1. Verificar en FS25        | N17 (ya sin parpadeo), N2, N8, V1 con apero subido en marcha, transporte cargado/vacío, bajarse del vehículo; N19 y N20; limpiar `.env` | bajo (jugar y comprobar) |
+| 1. Verificar en FS25        | Modo siembra; N2, N8, V1 con apero subido en marcha, transporte vacío, bajarse del vehículo; N20; GUI en el 2.º monitor | bajo (jugar y comprobar) |
 | 2. Datos correctos          | N3 (con FS25)                                                         | medio                    |
-| 3. Una sola verdad          | D13, D14, D5, D3, D7 (contrato y umbrales únicos)                     | medio                    |
+| 3. Una sola verdad          | **hecho 2026-11-20** (D13, D14, D5, D3, D7)                           | —                        |
 | 4. Estabilidad en juego     | N4, L1, L3 y los residuos del Lua (V3, V6, V7, L2)                    | bajo-medio               |
-| 5. Backend (si se conserva) | B12f/N11 → N12 → N13 → N14 y los menores B12d/e/g                     | medio                    |
-| 6. Higiene y calidad        | §3, §4, D8, D11, D12, §7.4–§7.5                                       | bajo-medio               |
+| 5. Backend                  | retirado el 2026-11-20                                                | —                        |
+| 6. Higiene y calidad        | §3, §4, D8, D12, §7.4–§7.5                                            | bajo-medio               |
 | 7. Funcionalidad            | §7.1, §7.6, §9                                                        | alto                     |

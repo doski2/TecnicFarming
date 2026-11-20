@@ -1,8 +1,8 @@
 # 🧪 Guía de tests — TecnicFarming
 
-Suite automatizada para validar el backend, la lógica de eficiencia, la fuente local de telemetría y
-el análisis de sesiones tras cambios en
-los mods (MoreRealistic, SHTelemetry) o en el código.
+Suite automatizada para validar la lógica de eficiencia (incluidos los modos cosecha y siembra), la
+fuente local de telemetría y la grabación tras cambios en los mods (MoreRealistic, SHTelemetry) o en
+el código.
 
 ---
 
@@ -11,63 +11,53 @@ los mods (MoreRealistic, SHTelemetry) o en el código.
 Desde la raíz del proyecto:
 
 ```bat
+run_tests.bat
 ```
 
-Requisitos: Node.js 21+ y Python 3.10+.
+Requisito: Python 3.10+.
 
 ---
 
 ## Suites incluidas
 
-| #   | Suite            | Comando                                   | Tests | Qué valida                                                                                                                                  |
-| --- | ---------------- | ----------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Backend          | `cd Dashboard/backend && npm test`        | 37    | `TelemetryService`: parseo, EMA, chunks, tracción, JSONL, campo detectado, grabación de trabajo y transporte                                |
-| 2   | Eficiencia       | `python Scripts/test_efficiency_core.py`  | 117   | `efficiency_core.py`: puntuaciones, velocidad y pedal recomendados, pendiente y peso, reglas de MR, transporte, historial, partida guardada |
-| 3   | Fuente local     | `python Scripts/test_telemetry_source.py` | 26    | `telemetry_source.py`: servidor de la Named Pipe (cliente real), normalización y grabador JSONL                                             |
+| #   | Suite        | Comando                                   | Tests | Qué valida                                                                                                                                                            |
+| --- | ------------ | ----------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Eficiencia   | `python Scripts/test_efficiency_core.py`  | 149   | `efficiency_core.py`: puntuaciones, velocidad y pedal, pendiente y peso, reglas de MR, transporte, historial, partida guardada, cosecha, siembra, patinaje único (D5) |
+| 2   | Fuente local | `python Scripts/test_telemetry_source.py` | 46    | `telemetry_source.py`: servidor de la Named Pipe (cliente real), normalización sin alias (D7), grabador JSONL y log de validación                                     |
 
-Total: **180 tests**. Cada comando se puede ejecutar por separado.
+Total: **195 tests** (2026-11-20). Cada comando se puede ejecutar por separado.
 
----
+Los tests usan carpetas temporales y no tocan `Data/sessions` ni `Data/efficiency_config.json`.
 
-## Archivos de tests
-
-```text
-```
-
-Los tests de Python y del backend usan carpetas temporales y no tocan `Data/sessions`, salvo los de
-grabación del backend, que crean y
-borran archivos con vehículos de prueba (`MF_8570`).
+El Lua no tiene tests automáticos dentro del juego. Se comprueba la sintaxis con `luac -p` y, para
+lógica nueva, con objetos simulados en Lua puro (por ejemplo, `computeSowingData`). Lo que dependa
+del juego queda en la lista «PRÓXIMA SESIÓN DE JUEGO» de `pendiente.txt`.
 
 ---
 
-## Simulador sin juego (`mock_telemetry_provider.js`)
+## Simulador sin juego (`Scripts/mock_telemetry.py`)
 
-Para probar **sin abrir FS25**: `start_with_mock.bat` (arranca el backend, el simulador y la GUI
-conectada al backend). A mano:
+Para probar **sin abrir FS25**: `start_with_mock.bat [escenario]` abre la GUI y el simulador. A mano:
 
-1. `cd Dashboard\backend` y `npm start`.
-2. En otra terminal, desde la raíz: `node Tests\mock_telemetry_provider.js` (se conecta a la pipe
+1. `python Scripts\efficiency_gui.py`
+2. En otra terminal: `python Scripts\mock_telemetry.py --escenario siembra`
 
-   como cliente, igual que FS25 con SHTelemetry,
-   y envía JSON a ~10 Hz).
+Escenarios: `ciclo` (por defecto; cambia cada 2 min), `siembra`, `trabajo`, `cosecha` y
+`transporte`. El simulador se conecta a la pipe como cliente, igual que el mod, y envía JSON a 10 Hz.
+Sus muestras van marcadas como `mock`: la GUI las muestra como «Simulado», no las graba y no guarda
+anchos de herramienta en la configuración.
 
-3. `python Scripts\efficiency_gui.py --source http`.
-
-> Solo un proceso puede escuchar en la pipe. Cierra el simulador antes de usar FS25 real. El
-> simulador se marca como `mock`: la GUI lo
-> muestra como «Simulado» y no graba sus datos.
+> Solo puede haber un servidor de la pipe (la GUI). Cierra el simulador antes de jugar.
 
 ---
 
 ## Cuándo ejecutar los tests
 
-- Tras modificar `telemetry.js`, `telemetry_source.py` o `efficiency_core.py`.
+- Tras modificar `telemetry_source.py` o `efficiency_core.py`.
 - Tras actualizar SHTelemetry o MoreRealistic_FS25 (las reglas de MR que usa la GUI están
-
-  verificadas en `efficiency_core.py`; si MR cambia
-  esos archivos, revisa `Docs/Development/ANALISIS_Y_MEJORAS.md` §9).
-
-- Antes de commit en parseo de datos o grabación.
+  verificadas en `efficiency_core.py`; si MR cambia esos archivos, revisa
+  `Docs/Development/ANALISIS_Y_MEJORAS.md` §9).
+- Antes de cada commit que toque el parseo de datos o la grabación.
 
 ---
 
@@ -75,10 +65,9 @@ conectada al backend). A mano:
 
 | Error                       | Causa probable                                  | Solución                                                          |
 | --------------------------- | ----------------------------------------------- | ----------------------------------------------------------------- |
-| `npm: command not found`    | Node.js no instalado                            | Instalar Node.js 21+                                              |
-| `python: command not found` | Python no en PATH                               | Instalar Python 3.10+ o usar `py Scripts\test_efficiency_core.py` |
+| `python: command not found` | Python no está en el PATH                       | Instalar Python 3.10+ o usar `py Scripts\test_efficiency_core.py` |
 | Tests de la pipe fallan     | Otro programa tiene `\\.\pipe\SHTelemetryTest…` | Los tests usan un nombre único; cierra procesos Python colgados   |
 
 ---
 
-**Última actualización:** 31 de octubre de 2026
+**Última actualización:** 20 de noviembre de 2026

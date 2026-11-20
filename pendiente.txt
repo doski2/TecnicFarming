@@ -1,6 +1,6 @@
 pendiente:
 1.[HECHO 2026-11-05, falta verificar en FS25 -> ver PROXIMA SESION] revisa luas mod para optimizar y elimiar carga si no se usa
-  (hecho: V3 V6 V7 L1 L2 D3, codigo muerto y cache de captureContextData a 2 Hz; queda vehicleComponents -> depende de la decision del punto 11)
+  (hecho: V3 V6 V7 L1 L2 D3, codigo muerto y cache de captureContextData a 2 Hz; vehicleComponents retirado el 2026-11-20)
   (detalle en Docs/Development/ANALISIS_Y_MEJORAS.md: seccion 1 "Lua" V3 V6 V7 L1-L3, y seccion 3 codigo muerto)
 2.verificar en FS25 real los campos nuevos del mod (speedLimit, fieldId, workWidth, fuelPricePerLiter, cargo*),
   la grabacion de transporte vacio/cargado y la GUI en modo local (start_eficiencia.bat)
@@ -14,7 +14,20 @@ Confirmado N19 (la cosechadora cuenta su propio deposito: 3,5-4,0 t).
 --- Actualizado 2026-11-14 (log validacion_2026-11-14_11-15-11.log, sin prisa: se valida lo que vaya saliendo jugando normal) ---
 Verificado hoy: a) sin errores del mod en log.txt y todos los campos nuevos llegan; cosecha 38 min en campo 15 (tolva 0 -> 3,82 t),
   cortes de isThreshing en cabecera correctos; descarga coherente (tolva -3,82 t / remolque 6,6 -> 10,5 t); transporte CARGADO grabado.
-A mirar en el proximo log: rendimiento ~2 t/ha (3,82 t en ~1,9 ha) parece bajo -> comparar con lo que muestra la GUI y el juego.
+Rendimiento 2,01 t/ha en 1,88 ha: era COLZA (normal). Por tramos de 2 min va de 0,95 a 3,3 t/ha = zonas de Precision Farming
+  (MR ademas quita el 15 % del grano con PF, MR_Combine.lua). El rendimiento en vivo oscila por zonas; el historico es la media del campo.
+  Idea futura: enviar posicion x,z desde el Lua y hacer mapa de rendimiento propio para comparar con el de Precision Farming.
+
+--- Actualizado 2026-11-20 (sin juego; trabajo en la rama trabajo-2026-11-20, SIN fusionar con main) ---
+Decisiones tuyas de hoy: retirar el backend Node, quitar vehicleComponents (SimHub no lo usa), GUI en el 2.o monitor; prioridad siembra y luego fase 3.
+Hecho hoy (detalle en Docs/Development/ANALISIS_Y_MEJORAS.md, seccion "Cambios del 2026-11-20"):
+  - punto 14 MODO SIEMBRA: Lua (seed*, fert*, seedRateLHa, precios, fieldAreaHa), SowingTracker + historico de siembra, panel "Siembra" en la GUI.
+  - punto 10 fase 3: D13 (backend Node retirado), D7 (sin alias), D5 (patinaje unico), D14 (umbral de carga unico).
+  - punto 9: vehicleComponents fuera del Lua (N4 mitigado). Punto 12: la GUI se abre maximizada en el monitor 2.
+  - simulador nuevo en Python: start_with_mock.bat [ciclo|siembra|trabajo|cosecha|transporte] (no graba).
+  - 195 tests OK (run_tests.bat). Lua: sintaxis con luac y computeSowingData probado con objetos simulados.
+Para fusionar cuando lo hayas probado: git checkout main && git merge trabajo-2026-11-20
+Puedes borrar a mano la carpeta Dashboard\ (solo quedan node_modules, .env y logs del backend; git la ignora).
 
 PROXIMA SESION DE JUEGO (jugar normal y pasar el log; revisar Data/logs/validacion_*.log y lo que siga sin verificar):
   a) [VERIFICADO 2026-11-14] sin errores del mod nuevo; llegan fieldId, workWidth, cargo*, tank*, fuelPricePerLiter, speedLimit
@@ -30,20 +43,33 @@ PROXIMA SESION DE JUEGO (jugar normal y pasar el log; revisar Data/logs/validaci
   l) NUEVO 2026-11-07 (cosechadora): las sesiones nuevas guardan tankMassT y workWidth; con ellas se calcula el rendimiento historico (t/ha) y L/t.
      Cosecha un rato (mismo cultivo y campo que otras veces) y comprueba en la GUI: casilla Rendimiento "X · hist. Y" (sale cuando haya >= 0,3 ha con grano en el historico NUEVO; las sesiones viejas sin tankMassT no cuentan), aviso "¡Descarga ya!" al 95 % de la tolva y el % de tiempo trillando en la sesion.
   i) opcional (N17): con la cosechadora casi parada hubo 3 cambios "grabando" en 2 s; valorar un tiempo minimo entre cambios
+  m) NUEVO 2026-11-20: ANTES DE JUGAR copia otra vez SHTelemetry al zip de mods (el Lua ha cambiado: siembra y sin vehicleComponents).
+  n) NUEVO 2026-11-20 (siembra): engancha una sembradora y siembra un rato. En el log (linea MUESTRA) debe salir
+     "semilla=WHEAT 1234L/3000L (41%) nominal=...L/ha precio=... campo=...ha" y, con sembradora-abonadora, "abono=...".
+     En la GUI: el panel de la derecha pasa a "Siembra"; la dosis pasa de "midiendo..." a un numero tras ~0,02 ha (unos 500 m2)
+     y debe parecerse a la nominal (con Precision Farming puede variar por zonas); "Semilla para X ha · Y min";
+     "Campo N · Z ha · faltan ..."; coste €/ha. Comprueba tambien: tolva delantera de semilla (si tienes), llenar la tolva a mitad (no debe contar como gasto)
+     y que el historico de siembra ("hist.") aparece al sembrar >= 0,3 ha del mismo cultivo con la misma sembradora.
+  o) NUEVO 2026-11-20: la GUI debe abrirse maximizada en la 2.a pantalla (si no, start_eficiencia.bat --monitor 1 / 2).
+  p) NUEVO 2026-11-20: rendimiento del juego sin vehicleComponents (deberia ir igual o mejor; N4).
 
 PENDIENTE (sin juego):
 5.[HECHO 2026-11-07] MODO COSECHADORA: deposito propio separado (tank*, N19), isThreshing, HarvestTracker (caudal t/h, ha/h, t/ha, L/ha, L/t, tiempo hasta llenar, % tiempo trillando, sesion)
   y pantalla de cosecha en la GUI (sustituye al panel de combustible si tankCapacityL > 0). Verificado con los logs 16-33-58 y 16-47-34 (ver l).
   Historico: load_harvest_stats / select_harvest_stats (efficiency_core.py) -> t/ha y L/t por campo y cultivo (solo con sesiones grabadas desde 2026-11-07).
-7.Limpiar el .env local a mano: UPDATE_FREQUENCY_MS=16.66 -> 33 y borrar variables que el codigo ya no lee (BACKEND_PORT, LOG_*, NAMED_PIPE_TIMEOUT, SOCKET_IO_*, CORS_ORIGIN...). Referencia: Dashboard/backend/.env.example (Claude no pudo leer el .env)
+7.[YA NO APLICA 2026-11-20] el .env era del backend Node, que se ha retirado; se puede borrar la carpeta Dashboard\ entera.
 8.N3 (con FS25): posicion de las ruedas por coordenada local en vez de por indice
-9.N4 (con FS25): escritura sincrona a la pipe; quitar o espaciar vehicleComponents (depende del punto 11)
-10.Fase 3 "una sola verdad": D13 (backend y GUI graban por separado), D14, D5, D7  (D3 ya hecho en el Lua)
-11.Decisiones tuyas: retirar el backend Node? se usa vehicleComponents desde SimHub? versionar Data/efficiency_config.json? MoreRealistic obligatorio?
-12.cambiar de posicion el eficiencia v2 en la segunda pantalla
+9.[HECHO 2026-11-20, verificar en FS25 -> p] N4: vehicleComponents quitado del Lua; sin consola de Node que se pueda pausar.
+10.[HECHO 2026-11-20] Fase 3 "una sola verdad": D13 (backend retirado), D14, D5, D7 (D3 ya hecho en el Lua).
+11.Decisiones tuyas: [RESPONDIDO 2026-11-20: Node retirado, vehicleComponents fuera] quedan: versionar Data/efficiency_config.json? MoreRealistic obligatorio?
+12.[HECHO 2026-11-20, verificar -> o] la GUI eficiencia v2 se abre maximizada en la segunda pantalla (--monitor N o TF_MONITOR).
 13.[HECHO 2026-11-14] commit de los cambios (historico de cosecha, % tiempo trillando).
-14.MODO SIEMBRA (siguiente funcionalidad): mirar primero que datos expone MR/FS25 en la sembradora (semilla restante, dosis, ancho, spec_sowingMachine / fillUnits) con el Lua;
-   despues replicar el esquema de cosecha: tracker en efficiency_core.py (semilla L/ha, ha/h, autonomia de semilla) + panel que sustituye al de combustible cuando haya sembradora.
+14.[HECHO 2026-11-20, verificar en FS25 -> m, n] MODO SIEMBRA: Lua computeSowingData (SowingMachine.lua del SDK: tolva + fillTypeSources, dosis nominal,
+   abono de sembradoras-abonadoras, precios, superficie del campo), SowingTracker (dosis real medida, semilla/abono para N ha y N min,
+   si llega para acabar el campo, €/ha), historico load_sowing_stats/select_sowing_stats y panel "Siembra" en la GUI.
+   Decision: la semilla de la sembradora SI cuenta como carga (cargo*) en transporte, a diferencia de la tolva de la cosechadora.
+16.Siguientes ideas (sin juego): modo pulverizador/abonadora (mismo esquema: producto L/ha y autonomia), test de pick_monitor,
+   y quitar el nombre legado HARVESTING (D8).
 15.Ideas descartadas/matizadas: en cosecha, minimizar L/ha ya equivale a minimizar L/t (con rendimiento constante), por eso best_bin sigue valiendo;
    avisar de que MR limita la velocidad (speedLimit 5-7 km/h con la MF 8570 yendo a 5) queda para despues del historico.
 
