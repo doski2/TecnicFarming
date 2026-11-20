@@ -239,6 +239,22 @@ class TestRecorder(unittest.TestCase):
         self.assertNotIn('tankMassT', s)
         self.assertNotIn('workWidth', s)
 
+    def test_muestra_de_sembradora_guarda_semilla_abono_y_cultivo(self):
+        sow = dict(workType='SOWER', implementName='Cirrus', cropType='', seedFruitType='WHEAT', seedCapacityL=3000.0,
+                   seedLiters=1234.56, seedRateLHa=187.54, workWidth=6.04)
+        s = ts.SessionRecorder.build_sample(raw(**sow), 7, 1000.0)
+        self.assertEqual((s['seedLiters'], s['seedRateLHa'], s['workWidth'], s['cropType']), (1234.6, 187.5, 6.0, 'WHEAT'))
+        self.assertNotIn('fertLiters', s)                                           # sin abonadora
+        s = ts.SessionRecorder.build_sample(raw(fertCapacityL=1000.0, fertLiters=500.04, **sow), 7, 1000.0)
+        self.assertEqual(s['fertLiters'], 500.0)
+
+    def test_log_de_validacion_incluye_la_sembradora(self):
+        p = raw(seedCapacityL=3000.0, seedLiters=1500.0, seedPct=50.0, seedFruitType='WHEAT', fertCapacityL=1000.0)
+        txt = ts.ValidationLog._sowing_text(p)
+        self.assertIn('semilla=WHEAT 1500L/3000L (50%)', txt)
+        self.assertIn('abono=', txt)
+        self.assertEqual(ts.ValidationLog._sowing_text(raw()), '')
+
     def test_histeresis_del_transporte(self):
         k = ts.SessionRecorder.record_kind
         t = dict(implementLowered=False)

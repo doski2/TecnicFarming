@@ -591,6 +591,7 @@ function SHTelemetry:computeContextData(vehicle, telemetry)
 	-- (AdditionalFieldBuyInfo.lua): farmland.field y field:getId(), el número que se ve en el juego.
 	telemetry.farmlandId = 0
 	telemetry.fieldId = 0
+	telemetry.fieldAreaHa = 0
 	if g_farmlandManager ~= nil and telemetry.vehiclePositionX ~= nil then
 		local okF, farmland = pcall(function()
 			return g_farmlandManager:getFarmlandAtWorldPosition(telemetry.vehiclePositionX, telemetry.vehiclePositionZ)
@@ -600,6 +601,8 @@ function SHTelemetry:computeContextData(vehicle, telemetry)
 			if farmland.field ~= nil and farmland.field.getId ~= nil then
 				local okId, fid = pcall(function() return farmland.field:getId() end)
 				if okId and type(fid) == "number" then telemetry.fieldId = fid end
+				-- Superficie del campo (Field.lua: self.areaHa = sqm / 10000): para saber si la semilla llega
+				if type(farmland.field.areaHa) == "number" then telemetry.fieldAreaHa = farmland.field.areaHa end
 			end
 		end
 	end
@@ -685,6 +688,111 @@ function SHTelemetry:computeContextData(vehicle, telemetry)
 	telemetry.tankCapacityL = tankCapacity
 	telemetry.tankPct = tankCapacity > 0 and math.min(100, tankLiters / tankCapacity * 100) or 0
 	telemetry.tankMassT = tankMassT
+
+	SHTelemetry:computeSowingData(root, telemetry)
+end
+
+-- Sembradora (modo siembra). Todo sale de SowingMachine.lua del SDK:
+--   · la semilla está en spec.fillUnitIndex o, si esa tolva está vacía, en spec.fillTypeSources[seedFillType]
+--     (tolva delantera, por ejemplo); el juego gasta de la primera que tenga semilla (onStartWorkAreaProcessing).
+--   · dosis nominal (L/ha) = fruitDesc.seedUsagePerSqm × 10000 × seedUsageScale × (1 + daño × DAMAGED_USAGE_INCREASE),
+--     la misma cuenta que onEndWorkAreaProcessing. Precision Farming la varía por zonas (ExtendedSowingMachine): por
+--     eso la GUI mide la dosis real con lo que baja la tolva y usa la nominal solo de referencia.
+--   · abono: sembradoras-abonadoras (spec_fertilizingSowingMachine), depósito del pulverizador (getSprayerFillUnitIndex).
+-- Sin sembradora todo queda a 0 / "". Si la sembradora usa un consumible (consumableName) no hay tolva que medir.
+function SHTelemetry:computeSowingData(root, telemetry)
+	telemetry.seedLiters = 0
+	telemetry.seedCapacityL = 0
+	telemetry.seedPct = 0
+	telemetry.seedRateLHa = 0
+	telemetry.seedFruitType = ""
+	telemetry.seedPricePerLiter = 0
+	telemetry.fertLiters = 0
+	telemetry.fertCapacityL = 0
+	telemetry.fertPct = 0
+	telemetry.fertPricePerLiter = 0
+
+	local sower = nil
+	for _, v in pairs(root.childVehicles or {}) do
+		if v.spec_sowingMachine ~= nil then sower = v break end
+	end
+	if sower == nil then return end
+	local sp = sower.spec_sowingMachine
+	local seedFT = sp.seedFillType or (FillType ~= nil and FillType.SEEDS) or nil
+	local economy = g_currentMission ~= nil and g_currentMission.economyManager or nil
+
+	-- Tolvas de semilla: la propia (aunque esté vacía, para conocer su capacidad) y las fuentes con semilla
+	local level, capacity = 0, 0
+	local counted = {}
+	local function addUnit(veh, idx, requireSeed)
+		if veh == nil or idx == nil or veh.getFillUnitCapacity == nil then return end
+		counted[veh] = counted[veh] or {}
+		if counted[veh][idx] then return end
+		if requireSeed and (veh.getFillUnitFillType == nil or veh:getFillUnitFillType(idx) ~= seedFT) then return end
+		local cap = veh:getFillUnitCapacity(idx)
+		local lvl = veh:getFillUnitFillLevel(idx)
+		if type(cap) == "number" and cap > 0 and cap < 1e9 then
+			counted[veh][idx] = true
+			capacity = capacity + cap
+			if type(lvl) == "number" then level = level + lvl end
+		end
+	end
+	if sp.consumableName == nil then
+		pcall(addUnit, sower, sp.fillUnitIndex, false)
+	end
+	if seedFT ~= nil and type(sp.fillTypeSources) == "table" and type(sp.fillTypeSources[seedFT]) == "table" then
+		for _, src in ipairs(sp.fillTypeSources[seedFT]) do
+			pcall(addUnit, src.vehicle, src.fillUnitIndex, true)
+		end
+	end
+	telemetry.seedLiters = level
+	telemetry.seedCapacityL = capacity
+	telemetry.seedPct = capacity > 0 and math.min(100, level / capacity * 100) or 0
+
+	-- Semilla elegida y dosis nominal
+	if type(sp.seeds) == "table" and sp.currentSeed ~= nil and g_fruitTypeManager ~= nil then
+		local fruitIdx = sp.seeds[sp.currentSeed]
+		local okD, desc = pcall(function() return g_fruitTypeManager:getFruitTypeByIndex(fruitIdx) end)
+		if okD and desc ~= nil then
+			telemetry.seedFruitType = desc.name or ""
+			if type(desc.seedUsagePerSqm) == "number" then
+				local rate = desc.seedUsagePerSqm * 10000 * (sp.seedUsageScale or 1)
+				if sower.getVehicleDamage ~= nil and SowingMachine ~= nil and SowingMachine.DAMAGED_USAGE_INCREASE ~= nil then
+					local okDm, damage = pcall(function() return sower:getVehicleDamage() end)
+					if okDm and type(damage) == "number" and damage > 0 then
+						rate = rate * (1 + damage * SowingMachine.DAMAGED_USAGE_INCREASE)
+					end
+				end
+				telemetry.seedRateLHa = rate
+			end
+		end
+	end
+	if economy ~= nil and seedFT ~= nil then
+		local okP, price = pcall(function() return economy:getPricePerLiter(seedFT) end)
+		if okP and type(price) == "number" then telemetry.seedPricePerLiter = price end
+	end
+
+	-- Abono de las sembradoras-abonadoras
+	if sower.spec_fertilizingSowingMachine ~= nil and sower.spec_sprayer ~= nil then
+		local okI, idx = pcall(function()
+			if sower.getSprayerFillUnitIndex ~= nil then return sower:getSprayerFillUnitIndex() end
+			return sower.spec_sprayer.fillUnitIndex
+		end)
+		if okI and idx ~= nil then
+			local okL, lvl, cap, ft = pcall(function()
+				return sower:getFillUnitFillLevel(idx), sower:getFillUnitCapacity(idx), sower:getFillUnitFillType(idx)
+			end)
+			if okL and type(cap) == "number" and cap > 0 and cap < 1e9 then
+				telemetry.fertLiters = type(lvl) == "number" and lvl or 0
+				telemetry.fertCapacityL = cap
+				telemetry.fertPct = math.min(100, telemetry.fertLiters / cap * 100)
+				if economy ~= nil and ft ~= nil and FillType ~= nil and ft ~= FillType.UNKNOWN then
+					local okP, price = pcall(function() return economy:getPricePerLiter(ft) end)
+					if okP and type(price) == "number" then telemetry.fertPricePerLiter = price end
+				end
+			end
+		end
+	end
 end
 
 function SHTelemetry:captureExtendedData(vehicle, telemetry)

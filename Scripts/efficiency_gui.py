@@ -59,6 +59,20 @@ F_MED = ('Segoe UI Semibold', 16)
 F_MONO = ('Consolas', 10)
 
 
+# Cultivos (fruitType del juego) en español; si no está, se muestra el nombre del juego
+CROP_LABELS = {
+    'WHEAT': 'trigo', 'BARLEY': 'cebada', 'OAT': 'avena', 'CANOLA': 'colza', 'SUNFLOWER': 'girasol',
+    'SOYBEAN': 'soja', 'MAIZE': 'maíz', 'POTATO': 'patata', 'SUGARBEET': 'remolacha', 'COTTON': 'algodón',
+    'SORGHUM': 'sorgo', 'RICE': 'arroz', 'LONGGRAINRICE': 'arroz largo', 'GRASS': 'hierba', 'OILSEEDRADISH': 'rábano',
+    'PEA': 'guisante', 'GREENBEAN': 'judía verde', 'SPINACH': 'espinaca', 'SUGARCANE': 'caña de azúcar',
+    'POPLAR': 'chopo', 'CARROT': 'zanahoria', 'PARSNIP': 'chirivía', 'REDBEET': 'remolacha roja',
+}
+
+
+def crop_label(name):
+    return CROP_LABELS.get((name or '').upper(), (name or '').capitalize())
+
+
 def score_color(s):
     if s is None:
         return MUTED
@@ -99,6 +113,7 @@ class _HistoryThread(threading.Thread):
         self.history_stamp = 0.0
         self.save_info = None
         self.harvest_stats = []
+        self.sowing_stats = []
         self.recorder = None
         self._last_history = 0.0
         self._halt = threading.Event()   # no usar `_stop`: lo emplea threading.Thread internamente
@@ -114,6 +129,7 @@ class _HistoryThread(threading.Thread):
         try:
             self.history = ec.load_history(SESSIONS_DIR)
             self.harvest_stats = ec.load_harvest_stats(SESSIONS_DIR)
+            self.sowing_stats = ec.load_sowing_stats(SESSIONS_DIR)
             self.history_stamp = time.time()
             self.save_info = ec.read_savegame_info()
         except Exception as e:   # un .jsonl raro no debe matar el hilo
@@ -248,6 +264,7 @@ class App(tk.Tk):
         self.acc = ec.SessionAccumulator()         # trabajo en campo
         self.acc_t = ec.SessionAccumulator()       # transporte (se cuenta aparte: L/100 km, no L/ha)
         self.harvest = ec.HarvestTracker()         # modo cosechadora (caudal de grano, t/ha, L/t...)
+        self.sowing = ec.SowingTracker()           # modo siembra (dosis real de semilla y abono, autonomía)
         self._fuel_mode = None
         self.last_ts = None
         self.state = None            # último resultado de analyze_live
@@ -327,7 +344,12 @@ class App(tk.Tk):
         self.p_harvest.grid(row=0, column=2, sticky='nsew', padx=(3, 0))
         self._build_harvest(self.p_harvest.body)
         self.p_harvest.grid_remove()
-        self._harvest_on = False
+        # Modo siembra: ídem mientras haya una sembradora con tolva de semilla (seedCapacityL > 0)
+        self.p_sow = Panel(row1, 'Siembra', LIME)
+        self.p_sow.grid(row=0, column=2, sticky='nsew', padx=(3, 0))
+        self._build_sowing(self.p_sow.body)
+        self.p_sow.grid_remove()
+        self._side = 'fuel'          # qué panel ocupa la tercera celda: fuel | harvest | sow
 
         # Fila 2: histórico · protección · tabla vehículo × campo
         self.p_chart = Panel(row2, 'Histórico: consumo por velocidad', TEAL)
@@ -432,49 +454,110 @@ class App(tk.Tk):
             if rr not in (0, 1 + (len(live) + 1) // 2):
                 body.grid_rowconfigure(rr, weight=1)
 
-    def _build_harvest(self, body):
-        body.grid_columnconfigure((0, 1), weight=1, uniform='h')
-        self.htiles = {}
-        live = [('state', 'Estado'), ('tank', 'Tolva'), ('flow', 'Caudal de grano (t/h)'), ('area', 'Superficie (ha/h)'),
-                ('yield', 'Rendimiento (t/ha)'), ('full', 'Tolva llena en'), ('lpha', 'Combustible (L/ha)'),
-                ('lpt', 'Combustible (L/t)')]
-        sess = [('s_ha', 'Hectáreas sesión'), ('s_t', 'Grano sesión (t)'), ('s_l', 'Litros sesión'),
-                ('s_tth', 'Tiempo trillando (% del total)'), ('s_idle', 'Cabezal bajado sin trillar')]
+    @staticmethod
+    def _build_tiles(body, live, sess, sess_title):
+        """Rejilla de casillas en dos columnas: 'AHORA' y la sesión. Devuelve {clave: Tile}."""
+        body.grid_columnconfigure((0, 1), weight=1, uniform=str(id(body)))
+        tiles = {}
         r = 0
         tk.Label(body, text='AHORA', bg=CARD, fg=MUTED, font=F_SMALL).grid(row=r, column=0, sticky='w', padx=2)
         r += 1
         for i, (key, label) in enumerate(live):
             t = Tile(body, label)
             t.grid(row=r + i // 2, column=i % 2, sticky='nsew', padx=2, pady=2)
-            self.htiles[key] = t
+            tiles[key] = t
         r += (len(live) + 1) // 2
-        tk.Label(body, text='SESIÓN (solo cuenta mientras trillas)', bg=CARD, fg=MUTED, font=F_SMALL).grid(
+        tk.Label(body, text=sess_title, bg=CARD, fg=MUTED, font=F_SMALL).grid(
             row=r, column=0, columnspan=2, sticky='w', padx=2, pady=(4, 0))
         r += 1
         for i, (key, label) in enumerate(sess):
             t = Tile(body, label)
             t.grid(row=r + i // 2, column=i % 2, sticky='nsew', padx=2, pady=2)
-            self.htiles[key] = t
+            tiles[key] = t
         for rr in range(body.grid_size()[1]):
             if rr not in (0, 1 + (len(live) + 1) // 2):
                 body.grid_rowconfigure(rr, weight=1)
+        return tiles
 
-    def _set_harvest_mode(self, on):
-        if on == self._harvest_on:
+    def _build_harvest(self, body):
+        live = [('state', 'Estado'), ('tank', 'Tolva'), ('flow', 'Caudal de grano (t/h)'), ('area', 'Superficie (ha/h)'),
+                ('yield', 'Rendimiento (t/ha)'), ('full', 'Tolva llena en'), ('lpha', 'Combustible (L/ha)'),
+                ('lpt', 'Combustible (L/t)')]
+        sess = [('s_ha', 'Hectáreas sesión'), ('s_t', 'Grano sesión (t)'), ('s_l', 'Litros sesión'),
+                ('s_tth', 'Tiempo trillando (% del total)'), ('s_idle', 'Cabezal bajado sin trillar')]
+        self.htiles = self._build_tiles(body, live, sess, 'SESIÓN (solo cuenta mientras trillas)')
+
+    def _build_sowing(self, body):
+        live = [('state', 'Estado'), ('seed', 'Semilla'), ('rate', 'Dosis semilla (L/ha)'), ('seed_left', 'Semilla para'),
+                ('fert', 'Abono'), ('field', 'Campo'), ('area', 'Superficie (ha/h)'), ('cost', 'Coste (€/ha)')]
+        sess = [('s_ha', 'Hectáreas sembradas'), ('s_seed', 'Semilla gastada (L · L/ha)'), ('s_fuel', 'Gasoil (L · L/ha)'),
+                ('s_time', 'Tiempo sembrando (% del total)')]
+        self.stiles = self._build_tiles(body, live, sess, 'SESIÓN (solo cuenta mientras siembras)')
+
+    def _set_side(self, side):
+        """Qué panel ocupa la tercera celda de la primera fila: combustible, cosecha o siembra."""
+        if side == self._side:
             return
-        self._harvest_on = on
-        if on:
-            self.p_fuel.grid_remove()
-            self.p_harvest.grid()
+        panels = {'fuel': self.p_fuel, 'harvest': self.p_harvest, 'sow': self.p_sow}
+        panels[self._side].grid_remove()
+        panels[side].grid()
+        self._side = side
+
+    def _fill_sowing(self, sv, d):
+        """Casillas del modo siembra. `sv` = resultado de SowingTracker.update. El valor va corto (letra grande) y el
+        detalle en el título de la casilla."""
+        T, s = self.stiles, sv['session']
+        T['state'].set('Sembrando' if sv['state'] == 'sowing' else 'Parada', LIME if sv['state'] == 'sowing' else SEC)
+        T['state'].title.config(text='Estado' + (' · ' + crop_label(sv['crop']) if sv['crop'] else ''))
+        pct = sv['seed_pct']
+        T['seed'].set('%.0f %% · %d L' % (pct, sv['seed_l']), RED if pct <= 5 else AMBER if pct <= 15 else TXT)
+
+        # Dosis medida (lo que baja la tolva) frente al histórico de esta sembradora y cultivo, y la nominal del juego
+        ref = ec.select_sowing_stats(self.feed.sowing_stats, self._campo(), sv['crop'], d.get('implementName') or '')
+        extra = (['hist. %.0f' % ref['seed_l_ha']] if ref else []) + \
+                (['nominal %.0f' % sv['seed_rate_nominal']] if sv['seed_rate_nominal'] else [])
+        T['rate'].title.config(text='Dosis L/ha' + ('' if not extra else ' · ' + ' · '.join(extra)))
+        if sv['seed_rate_l_ha'] is not None:
+            T['rate'].set(fmt(sv['seed_rate_l_ha'], 0))
         else:
-            self.p_harvest.grid_remove()
-            self.p_fuel.grid()
+            T['rate'].set('midiendo…', MUTED)
+
+        field = sv['field']
+        warn_seed = field is not None and field['seed_enough'] is False
+        if sv['seed_ha_left'] is None:
+            T['seed_left'].set('—')
+        else:
+            txt = '%.1f ha' % sv['seed_ha_left'] + ('' if sv['seed_min_left'] is None else ' · %d min' % sv['seed_min_left'])
+            T['seed_left'].set(txt, RED if warn_seed else TXT)
+        T['seed_left'].title.config(text='Semilla para' + (' · NO acaba el campo' if warn_seed else ''))
+
+        fert = sv['fert']
+        if fert is None:
+            T['fert'].set('sin abonadora', MUTED)
+            T['fert'].title.config(text='Abono')
+        else:
+            short = field is not None and field['fert_enough'] is False
+            T['fert'].set('%.0f %% · %s L/ha' % (fert['pct'], fmt(fert['rate_l_ha'], 0)),
+                          RED if short or fert['pct'] <= 5 else AMBER if fert['pct'] <= 15 else TXT)
+            T['fert'].title.config(text='Abono' + ('' if fert['ha_left'] is None else ' · para %.1f ha' % fert['ha_left']) +
+                                   (' · NO acaba el campo' if short else ''))
+        if field is None:
+            T['field'].set('—', MUTED)
+            T['field'].title.config(text='Campo')
+        else:
+            T['field'].set('faltan %.1f ha' % field['left_ha'])
+            T['field'].title.config(text='Campo %s · %.1f ha' % (d.get('fieldId'), field['area_ha']))
+        T['area'].set(fmt(sv['area_ha_h'], 2) if sv['state'] == 'sowing' else '—')
+        T['cost'].set(fmt(sv['cost_per_ha'], 0))
+        T['cost'].title.config(text='€/ha · semilla%s + gasoil' % (' + abono' if fert else ''))
+
+        T['s_ha'].set(fmt(s['area_ha'], 2))
+        T['s_seed'].set(fmt(s['seed_l'], 0) + ('' if s['seed_l_ha'] is None else ' · %.0f L/ha' % s['seed_l_ha']))
+        T['s_fuel'].set(fmt(s['fuel_l'], 1) + ('' if s['fuel_l_ha'] is None else ' · %.1f' % s['fuel_l_ha']))
+        T['s_time'].set('%.1f min' % s['work_min'] + ('' if s['work_pct'] is None else ' · %.0f %%' % s['work_pct']))
 
     def _fill_harvest(self, hv, d=None):
-        """Casillas del modo cosechadora. `hv` = resultado de HarvestTracker.update (None si no es cosechadora)."""
-        self._set_harvest_mode(hv is not None)
-        if hv is None:
-            return
+        """Casillas del modo cosechadora. `hv` = resultado de HarvestTracker.update."""
         T, s = self.htiles, hv['session']
         state = {'harvesting': ('Trillando', LIME), 'header_idle': ('Cabezal bajado sin trillar', AMBER),
                  'idle': ('Parada / desplazamiento', SEC)}[hv['state']]
@@ -673,7 +756,14 @@ class App(tk.Tk):
         self._fill_advice(st)
         self._fill_fuel(st, width, price)
         if d:   # sin datos se conserva lo último, como el resto de paneles
-            self._fill_harvest(self.harvest.update(d, time.monotonic()), d)
+            now = time.monotonic()
+            hv = self.harvest.update(d, now)
+            sv = self.sowing.update(d, now, self._campo(), price) if hv is None else None
+            self._set_side('harvest' if hv else 'sow' if sv else 'fuel')
+            if hv:
+                self._fill_harvest(hv, d)
+            elif sv:
+                self._fill_sowing(sv, d)
         self._draw_chart(st, width)
         self._draw_protection(st)
         self._fill_table(st, width)

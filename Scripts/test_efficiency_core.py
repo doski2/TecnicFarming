@@ -1068,5 +1068,154 @@ class TestHarvestStats(unittest.TestCase):
             shutil.rmtree(d)
 
 
+def sowing(**kw):
+    d = payload(workType='SOWER', implementName='Amazone Cirrus', vehicleName='Fendt 724', speed=10.0, workWidth=6.0,
+                fuelUsagePerHour=24.0, seedCapacityL=3000.0, seedLiters=3000.0, seedPct=100.0, seedRateLHa=200.0,
+                seedFruitType='WHEAT', seedPricePerLiter=0.5, fieldId=7, fieldAreaHa=10.0)
+    d.update(kw)
+    return d
+
+
+class TestSowingTracker(unittest.TestCase):
+    def run_sowing(self, tr, seconds, rate_l_ha=150.0, fert_rate=0.0, t0=0.0, seed0=3000.0, fert0=1000.0, **kw):
+        """Simula `seconds` s a 4 Hz sembrando a 10 km/h × 6 m (6 ha/h) con la dosis indicada."""
+        out, t, seed, fert = None, t0, seed0, fert0
+        for _ in range(int(seconds * 4)):
+            t += 0.25
+            ha = 6.0 * 0.25 / 3600.0
+            seed -= rate_l_ha * ha
+            fert -= fert_rate * ha
+            out = tr.update(sowing(seedLiters=seed, seedPct=seed / 30.0, fertLiters=fert, **kw), now=t, campo=7,
+                            diesel_price=1.5)
+        return out, t, seed, fert
+
+    def test_solo_con_sembradora(self):
+        tr = ec.SowingTracker()
+        self.assertIsNone(tr.update(sowing(seedCapacityL=0), now=1.0))
+        self.assertIsNone(tr.update(sowing(workType='CULTIVATOR'), now=1.0))
+
+    def test_dosis_medida_y_autonomia(self):
+        tr = ec.SowingTracker()
+        r, _, seed, _ = self.run_sowing(tr, 120)          # 0,2 ha
+        self.assertEqual(r['state'], 'sowing')
+        self.assertAlmostEqual(r['seed_rate_l_ha'], 150.0, delta=1.0)   # la medida, no la nominal (200)
+        self.assertEqual(r['seed_rate_nominal'], 200.0)
+        self.assertAlmostEqual(r['seed_ha_left'], seed / 150.0, delta=0.1)
+        self.assertAlmostEqual(r['seed_min_left'], seed / 150.0 / 6.0 * 60, delta=2)
+        self.assertAlmostEqual(r['area_ha_h'], 6.0)
+        self.assertAlmostEqual(r['l_per_ha'], 4.0)
+        self.assertAlmostEqual(r['cost_per_ha'], 150 * 0.5 + 4.0 * 1.5, delta=1.0)
+        self.assertAlmostEqual(r['session']['area_ha'], 0.2, places=2)
+        self.assertAlmostEqual(r['session']['seed_l_ha'], 150.0, delta=1.0)
+
+    def test_sin_medida_usa_la_nominal(self):
+        tr = ec.SowingTracker()
+        r = tr.update(sowing(), now=1.0, campo=7)
+        self.assertIsNone(r['seed_rate_l_ha'])
+        self.assertAlmostEqual(r['seed_ha_left'], 3000.0 / 200.0)
+
+    def test_llenado_no_cuenta_como_gasto(self):
+        tr = ec.SowingTracker()
+        _, t, seed, _ = self.run_sowing(tr, 60)
+        tr.update(sowing(seedLiters=3000.0, implementLowered=False, speed=0.0), now=t + 0.25, campo=7)  # llenado parado
+        r, _, _, _ = self.run_sowing(tr, 60, t0=t + 0.5, seed0=3000.0)
+        self.assertAlmostEqual(r['session']['seed_l_ha'], 150.0, delta=1.5)
+        self.assertAlmostEqual(r['seed_rate_l_ha'], 150.0, delta=1.5)
+
+    def test_dosis_variable_ventana_por_superficie(self):
+        tr = ec.SowingTracker()
+        _, t, seed, _ = self.run_sowing(tr, 120, rate_l_ha=150.0)
+        r, _, _, _ = self.run_sowing(tr, 60, rate_l_ha=250.0, t0=t, seed0=seed)   # 0,1 ha a otra dosis (zona de PF)
+        self.assertAlmostEqual(r['seed_rate_l_ha'], 250.0, delta=5.0)              # en vivo: la nueva
+        self.assertTrue(150.0 < r['session']['seed_l_ha'] < 250.0)                 # sesión: la media
+
+    def test_abono_y_campo(self):
+        tr = ec.SowingTracker()
+        r, _, _, _ = self.run_sowing(tr, 120, fert_rate=100.0, fertCapacityL=1000.0, fertPct=50.0,
+                                     fertPricePerLiter=1.0, seed0=40.0, fert0=1500.0)
+        self.assertAlmostEqual(r['fert']['rate_l_ha'], 100.0, delta=1.0)
+        self.assertAlmostEqual(r['field']['sown_ha'], 0.2, places=2)
+        self.assertAlmostEqual(r['field']['left_ha'], 9.8, places=1)
+        self.assertFalse(r['field']['seed_enough'])        # 40 L - 30 L gastados: no llega a 9,8 ha
+        self.assertTrue(r['field']['fert_enough'])
+        self.assertAlmostEqual(r['cost_per_ha'], 150 * 0.5 + 4.0 * 1.5 + 100 * 1.0, delta=2.0)
+
+    def test_sin_campo_detectado_no_hay_resto(self):
+        tr = ec.SowingTracker()
+        r = tr.update(sowing(fieldId=0), now=1.0, campo=None)
+        self.assertIsNone(r['field'])
+
+    def test_cambio_de_sembradora_reinicia(self):
+        tr = ec.SowingTracker()
+        self.run_sowing(tr, 60)
+        r = tr.update(sowing(implementName='Otra'), now=100.0, campo=7)
+        self.assertEqual(r['session']['area_ha'], 0.0)
+
+    def test_parado_no_acumula_puntos(self):
+        tr = ec.SowingTracker()
+        _, t, seed, _ = self.run_sowing(tr, 30)
+        n = len(tr._win)
+        for i in range(400):
+            tr.update(sowing(seedLiters=seed, speed=0.0), now=t + i * 0.25, campo=7)
+        self.assertLessEqual(len(tr._win), n + 1)
+
+
+def ssample(ts, seed, fert=None, **kw):
+    s = {'ts': ts, 'workType': 'SOWER', 'cropType': 'WHEAT', 'implementName': 'Cirrus', 'speed': 10.0,
+         'workWidth': 6.0, 'fuelUsage': 24.0, 'seedLiters': seed}
+    if fert is not None:
+        s['fertLiters'] = fert
+    s.update(kw)
+    return s
+
+
+class TestSowingStats(unittest.TestCase):
+    def test_aggregate(self):
+        # 61 muestras a 1/s: 60 s a 6 ha/h = 0,1 ha; 15 L de semilla → 150 L/ha; abono 10 L → 100 L/ha
+        samples = [ssample(1000 + i, 3000 - i * 0.25, 500 - i / 6.0) for i in range(61)]
+        a = ec.aggregate_sowing(samples, campo=7, date='2026-11-20')[(7, 'WHEAT', 'Cirrus')]
+        self.assertAlmostEqual(a['area_ha'], 0.1, places=3)
+        self.assertAlmostEqual(a['seed_l'], 15.0, places=3)
+        self.assertAlmostEqual(a['fert_l'], 10.0, places=3)
+        self.assertAlmostEqual(a['fuel_l'], 0.4, places=3)
+
+    def test_llenados_huecos_y_muestras_viejas(self):
+        samples = [ssample(1000, 100), ssample(1001, 99), ssample(1002, 3000), ssample(1003, 2999),
+                   ssample(1100, 2990)]                                     # llenado y hueco de 97 s
+        a = ec.aggregate_sowing(samples, 7)[(7, 'WHEAT', 'Cirrus')]
+        self.assertAlmostEqual(a['seed_l'], 2.0)
+        self.assertEqual(ec.aggregate_sowing([{'ts': 1, 'workType': 'SOWER', 'speed': 9}], 7), {})
+        self.assertEqual(ec.aggregate_sowing([ssample(1, 5, workType='TRANSPORT')], 7), {})
+
+    def test_select(self):
+        stats = [{'campo': 7, 'crop': 'WHEAT', 'implement': 'Cirrus', 'sessions': 2, 'area_ha': 2.0, 'seed_l': 300.0,
+                  'fert_l': 0.0, 'fuel_l': 8.0, 'hours': 0.4},
+                 {'campo': 3, 'crop': 'WHEAT', 'implement': 'Cirrus', 'sessions': 1, 'area_ha': 2.0, 'seed_l': 340.0,
+                  'fert_l': 0.0, 'fuel_l': 10.0, 'hours': 0.4}]
+        r = ec.select_sowing_stats(stats, 7, 'WHEAT', 'Cirrus')
+        self.assertEqual((r['scope'], r['seed_l_ha'], r['fuel_l_ha'], r['ha_h']), ('campo', 150.0, 4.0, 5.0))
+        r = ec.select_sowing_stats(stats, 99, 'WHEAT', 'Cirrus')
+        self.assertEqual((r['scope'], r['seed_l_ha']), ('cultivo', 160.0))
+        self.assertIsNone(ec.select_sowing_stats(stats, 7, 'WHEAT', 'Otra sembradora'))
+        self.assertIsNone(ec.select_sowing_stats(stats, 7, '', 'Cirrus'))
+
+    def test_load_desde_disco_y_harvest_no_se_mezcla(self):
+        import shutil
+        d = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(d, 'campo_7'))
+            with open(os.path.join(d, 'campo_7', '2026-11-20_Fendt_724_SOWER.jsonl'), 'w', encoding='utf-8') as f:
+                for i in range(241):
+                    f.write(json.dumps(ssample(1000 + i, 3000 - i * 0.25)) + '\n')
+            rows = ec.load_sowing_stats(d)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual((rows[0]['campo'], rows[0]['crop'], rows[0]['implement']), (7, 'WHEAT', 'Cirrus'))
+            self.assertAlmostEqual(rows[0]['seed_l_ha'], 150.0, places=0)
+            self.assertAlmostEqual(rows[0]['ha_h'], 6.0, places=1)
+            self.assertEqual(ec.load_harvest_stats(d), [])
+        finally:
+            shutil.rmtree(d)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=1)

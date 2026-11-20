@@ -304,7 +304,7 @@ class SessionRecorder:
             'campo': campo if (campo > 0 and kind != 'transport') else None,
             'tractorId': d.get('vehicleName') or '',
             'workType': 'TRANSPORT' if kind == 'transport' else (d.get('workType') or 'TRANSPORT'),
-            'cropType': d.get('cropType') or '',
+            'cropType': d.get('cropType') or d.get('seedFruitType') or '',   # en siembra, la semilla elegida
             'implementName': d.get('implementName') or '',
             'rpm': d.get('rpm') or 0,
             'torque': d.get('torqueNm') or 0,
@@ -328,6 +328,12 @@ class SessionRecorder:
         if _num(d.get('tankCapacityL')) > 0:                       # cosechadora: rendimiento (t/ha) y L/t del histórico
             sample['tankMassT'] = round(_num(d.get('tankMassT')), 3)
             sample['workWidth'] = round(_num(d.get('workWidth')), 1)
+        if _num(d.get('seedCapacityL')) > 0:                       # sembradora: dosis real de semilla y abono (L/ha)
+            sample['seedLiters'] = round(_num(d.get('seedLiters')), 1)
+            sample['seedRateLHa'] = round(_num(d.get('seedRateLHa')), 1)
+            sample['workWidth'] = round(_num(d.get('workWidth')), 1)
+            if _num(d.get('fertCapacityL')) > 0:
+                sample['fertLiters'] = round(_num(d.get('fertLiters')), 1)
         return sample
 
     def log(self, d, now=None):
@@ -366,7 +372,9 @@ class SessionRecorder:
 # por eso se informa de cuáles NO han llegado nunca, no de cuáles faltan en una muestra.
 NEW_FIELDS = ('speedLimit', 'fieldId', 'farmlandId', 'workWidth', 'fuelPricePerLiter', 'fuelUsageSetting',
               'cargoMassT', 'cargoPct', 'cargoLiters', 'cargoCapacityL', 'mrAvgDrivenWheelsSlip',
-              'tankMassT', 'tankPct', 'tankLiters', 'tankCapacityL')
+              'tankMassT', 'tankPct', 'tankLiters', 'tankCapacityL',
+              'fieldAreaHa', 'seedLiters', 'seedCapacityL', 'seedPct', 'seedRateLHa', 'seedFruitType',
+              'seedPricePerLiter', 'fertLiters', 'fertCapacityL', 'fertPct', 'fertPricePerLiter')
 _CHANGE_FIELDS = ('isInVehicle', 'vehicleName', 'implementName', 'workType', 'implementLowered', 'isThreshing',
                   'fieldId', 'farmlandId')
 
@@ -558,13 +566,27 @@ class ValidationLog:
         sgn = [(w or {}).get('longSlipSigned') for w in wt]
         spd = [(w or {}).get('speedMs') for w in wt]
         self._w('MUESTRA', '%s | %s | v=%s km/h lim=%s pedal=%s%% carga=%s%% | graba=%s | campo=%s/%s ancho=%s | '
-                '|slip|=%s firmado=%s mr=%s | speedMs=%s | carga=%st (%s%%) tolva=%st (%s%%) trilla=%s gasoil=%s' % (
+                '|slip|=%s firmado=%s mr=%s | speedMs=%s | carga=%st (%s%%) tolva=%st (%s%%) trilla=%s gasoil=%s%s' % (
                     p.get('vehicleName') or '?', p.get('workType'), _f(p.get('speed'), 1), _f(p.get('speedLimit'), 0),
                     _f(p.get('accelerator'), 0), _f(p.get('motorLoad'), 0), kind or '-',
                     p.get('fieldId'), p.get('farmlandId'), _f(p.get('workWidth'), 1),
                     _fl(absl, 3), _fl(sgn, 3), _f(p.get('mrAvgDrivenWheelsSlip'), 3), _fl(spd, 1),
                     _f(p.get('cargoMassT'), 1), _f(p.get('cargoPct'), 0), _f(p.get('tankMassT'), 2), _f(p.get('tankPct'), 0),
-                    p.get('isThreshing', '-'), _f(p.get('fuelPricePerLiter'), 2)), now)
+                    p.get('isThreshing', '-'), _f(p.get('fuelPricePerLiter'), 2), self._sowing_text(p)), now)
+
+    @staticmethod
+    def _sowing_text(p):
+        """Parte de la línea MUESTRA para la sembradora (vacía si no hay)."""
+        if _num(p.get('seedCapacityL')) <= 0:
+            return ''
+        txt = ' | semilla=%s %sL/%sL (%s%%) nominal=%sL/ha precio=%s campo=%sha' % (
+            p.get('seedFruitType') or '?', _f(p.get('seedLiters'), 0), _f(p.get('seedCapacityL'), 0),
+            _f(p.get('seedPct'), 0), _f(p.get('seedRateLHa'), 1), _f(p.get('seedPricePerLiter'), 2),
+            _f(p.get('fieldAreaHa'), 2))
+        if _num(p.get('fertCapacityL')) > 0:
+            txt += ' abono=%sL/%sL (%s%%) precio=%s' % (_f(p.get('fertLiters'), 0), _f(p.get('fertCapacityL'), 0),
+                                                       _f(p.get('fertPct'), 0), _f(p.get('fertPricePerLiter'), 2))
+        return txt
 
     def _summary(self, now):
         dt = max(now - self.t0, 1e-6)
