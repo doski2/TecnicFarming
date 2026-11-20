@@ -17,7 +17,8 @@ carga por eje).
 | Archivo                                                 | Rol                                                                                 |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `SHTelemetry/SHTelemetry_Extensions.lua`                | Captura datos de rueda desde el SDK de FS25 y los campos `mrLast*` de MoreRealistic |
-| `Dashboard/backend/src/services/telemetry.js`           | Parsea el JSON recibido por la pipe y lo expone por HTTP                            |
+| `Scripts/telemetry_source.py`                           | Recibe el JSON por la pipe, lo normaliza (`Normalizer._wheel`) y graba las sesiones |
+| `Scripts/efficiency_core.py`                            | `slip_percent`: definición única del patinaje de ruedas motrices (D5)               |
 
 ---
 
@@ -139,13 +140,18 @@ mueve a más de 0.2 km/h.
 
 ### TRQ (Carga del motor)
 
-| Zona       | %          | Significado                                     |
-| ---------- | ---------- | ----------------------------------------------- |
-| Ligera     | < 40%      | Motor sobredimensionado o trabajo muy ligero    |
-| Eficiente  | 40–70%     | Trabajo normal, buena eficiencia de combustible |
-| **Óptima** | **70–85%** | **Máximo rendimiento, motor en curva de par**   |
-| Límite     | 85–100%    | Aceptable en momentos puntuales                 |
-| Sobrecarga | > 100%     | Solo posible con MR; riesgo de parada           |
+Mismos umbrales que `efficiency_core.py` (`LOAD_OPT_LO/HI`, `LOAD_WARN`, `LOAD_CRIT`; D14, unificado el
+2026-11-20). Con MoreRealistic el consumo es casi lineal con la carga: no hay un «punto dulce» de consumo, así que la
+zona óptima es un margen de aprovechamiento y protección del motor, no de ahorro.
+
+| Zona       | %          | Significado                                                    |
+| ---------- | ---------- | -------------------------------------------------------------- |
+| Ligera     | < 20%      | Motor muy sobrado para el trabajo (puntúa 0 en carga)           |
+| Baja       | 20–65%     | Se puede ir más rápido o con una marcha más larga               |
+| **Óptima** | **65–85%** | **Motor bien aprovechado sin forzarlo (puntúa 100)**            |
+| Alta       | 85–92%     | Aceptable; la puntuación baja                                   |
+| Aviso      | 92–100%    | Reducir velocidad (`LOAD_WARN`)                                 |
+| Sobrecarga | > 100%     | Solo posible con MR; cuenta como sobrecarga (`LOAD_CRIT`)       |
 
 ### SLP (Deslizamiento longitudinal)
 
@@ -191,4 +197,4 @@ mueve a más de 0.2 km/h.
 | Archivo                                                 | Cambios                                                                                           |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `SHTelemetry/SHTelemetry_Extensions.lua`                | Nueva función `captureWheelData` con 5 pasos; campos `rrFx`, `pressureFx` añadidos                |
-| `Dashboard/backend/src/services/telemetry.js`           | Mapeo de `rrFx`, `pressureFx`, `longSlip`, `latSlip`, `groundType`, `tireLoadKN` en `parseData()` |
+| `Scripts/telemetry_source.py`                           | `Normalizer._wheel`: `rrFx`, `pressureFx`, `longSlip`, `longSlipSigned`, `latSlip`, `groundType`, `tireLoadKN` (antes en el backend Node, retirado el 2026-11-20) |

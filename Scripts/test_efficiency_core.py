@@ -14,7 +14,7 @@ import efficiency_core as ec
 
 
 def payload(**kw):
-    d = {'speed': 8.0, 'motorLoad': 75.0, 'engineSpeed': 1800, 'fuelUsagePerHour': 20.0,
+    d = {'speed': 8.0, 'motorLoad': 75.0, 'rpm': 1800, 'fuelUsage': 20.0,
          'workType': 'SOWER', 'implementLowered': True, 'implementName': 'Sembradora',
          'mrAvgDrivenWheelsSlip': 0.08, 'motorTemperature': 80, 'pitch': 0, 'roll': 0,
          'fuelPercentage': 70, 'vehicleWearAmount': 0.1, 'tractorDamage': 0}
@@ -224,7 +224,7 @@ class TestProtection(unittest.TestCase):
         self.assertEqual(self.status(payload(speed=16))['speed'], 'warn')
 
     def test_motor_ahogado(self):
-        s = self.status(payload(motorLoad=80, engineSpeed=900, mrMinEcoRpm=1200))
+        s = self.status(payload(motorLoad=80, rpm=900, mrMinEcoRpm=1200))
         self.assertEqual(s['rpm'], 'warn')
 
     def test_temperatura_pendiente_y_deposito(self):
@@ -278,7 +278,7 @@ class TestAnalyzeLive(unittest.TestCase):
     ]}
 
     def test_trabajo_normal(self):
-        r = ec.analyze_live(payload(speed=10.0, fuelUsagePerHour=30.0), width_m=6.0, price=1.5)
+        r = ec.analyze_live(payload(speed=10.0, fuelUsage=30.0), width_m=6.0, price=1.5)
         self.assertTrue(r['working'])
         self.assertAlmostEqual(r['ha_per_h'], 6.0)
         self.assertAlmostEqual(r['l_per_ha'], 5.0)
@@ -309,9 +309,9 @@ class TestAnalyzeLive(unittest.TestCase):
         self.assertEqual(r['best_bin']['v'], 8)
 
     def test_autonomia(self):
-        r = ec.analyze_live(payload(fuelUsagePerHour=20.0, fuelLiters=100.0))
+        r = ec.analyze_live(payload(fuelUsage=20.0, fuelLevel=100.0))
         self.assertAlmostEqual(r['autonomy_h'], 5.0)
-        self.assertIsNone(ec.analyze_live(payload(fuelUsagePerHour=0.0, fuelLiters=100.0))['autonomy_h'])
+        self.assertIsNone(ec.analyze_live(payload(fuelUsage=0.0, fuelLevel=100.0))['autonomy_h'])
 
     def test_carga_vacia_no_rompe(self):
         r = ec.analyze_live({})
@@ -480,7 +480,7 @@ class TestMoreRealisticRules(unittest.TestCase):
 
     def test_fila_de_regimen_dice_cuanto_combustible_cuesta(self):
         prof = ec.resolve_speed_profile('SOWER', '')
-        rows = {c['id']: c for c in ec.protection_checks(payload(engineSpeed=2300, mrPeakPowerRpm=2000, maxRpm=2600), prof)}
+        rows = {c['id']: c for c in ec.protection_checks(payload(rpm=2300, mrPeakPowerRpm=2000, maxRpm=2600), prof)}
         self.assertEqual(rows['rpm']['status'], 'ok')
         self.assertIn('+15 % combustible', rows['rpm']['limit'])
 
@@ -575,7 +575,7 @@ class TestAutoContext(unittest.TestCase):
 
     def test_el_ancho_auto_alimenta_los_calculos(self):
         w, _ = ec.effective_width({'workWidth': 6.0}, {})
-        r = ec.analyze_live(payload(speed=10.0, fuelUsagePerHour=30.0), width_m=w, price=1.5)
+        r = ec.analyze_live(payload(speed=10.0, fuelUsage=30.0), width_m=w, price=1.5)
         self.assertAlmostEqual(r['ha_per_h'], 6.0)
         self.assertAlmostEqual(r['cost_per_ha'], 7.5)
 
@@ -638,7 +638,7 @@ def tbin(v, speed, load, fuel, accel=40.0, n=60):
 class TestTransport(unittest.TestCase):
     def tpayload(self, **kw):
         d = dict(workType='TRANSPORT', implementName='Remolque', implementLowered=False, speed=30.0, motorLoad=55.0,
-                 fuelUsagePerHour=15.0, accelerator=45.0, cargoMassT=0.0, cargoPct=0.0, mrAvgDrivenWheelsSlip=0.03)
+                 fuelUsage=15.0, accelerator=45.0, cargoMassT=0.0, cargoPct=0.0, mrAvgDrivenWheelsSlip=0.03)
         d.update(kw)
         return payload(**d)
 
@@ -670,7 +670,7 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(r['cargo'], 'empty')
 
     def test_autonomia_en_km(self):
-        r = ec.analyze_live(self.tpayload(fuelLiters=100.0))
+        r = ec.analyze_live(self.tpayload(fuelLevel=100.0))
         self.assertAlmostEqual(r['autonomy_km'], 200.0)                    # 100 L a 50 L/100 km
 
     def test_el_apero_subido_no_impone_su_velocidad_de_trabajo(self):
@@ -723,8 +723,8 @@ class TestTransport(unittest.TestCase):
 
     def test_acumulador_de_transporte_separado(self):
         work, trans = ec.SessionAccumulator(), ec.SessionAccumulator()
-        d_t = self.tpayload(speed=36.0, fuelUsagePerHour=18.0)
-        d_w = payload(speed=6.0, fuelUsagePerHour=20.0)
+        d_t = self.tpayload(speed=36.0, fuelUsage=18.0)
+        d_w = payload(speed=6.0, fuelUsage=20.0)
         for _ in range(100):
             for acc, flag in ((work, False), (trans, True)):
                 acc.update(d_t, 1.0, transport=flag)
@@ -792,7 +792,7 @@ class TestAccumulator(unittest.TestCase):
     def test_integra_litros_y_hectareas(self):
         acc = ec.SessionAccumulator()
         for _ in range(3600):     # 1 hora a 1 s
-            acc.update(payload(speed=10.0, fuelUsagePerHour=30.0), 1.0, width_m=6.0, score=80)
+            acc.update(payload(speed=10.0, fuelUsage=30.0), 1.0, width_m=6.0, score=80)
         self.assertAlmostEqual(acc.liters, 30.0, places=2)
         self.assertAlmostEqual(acc.hectares, 6.0, places=2)
         self.assertAlmostEqual(acc.km, 10.0, places=2)
@@ -933,7 +933,7 @@ class TestConfig(unittest.TestCase):
 
 def harvest(**kw):
     d = payload(workType='HARVESTER', vehicleName='MF 8570', implementLowered=True, isThreshing=True, speed=5.0,
-                workWidth=6.0, fuelUsagePerHour=24.0, tankCapacityL=4000.0, tankLiters=0.0, tankMassT=0.0, tankPct=0.0)
+                workWidth=6.0, fuelUsage=24.0, tankCapacityL=4000.0, tankLiters=0.0, tankMassT=0.0, tankPct=0.0)
     d.update(kw)
     return d
 
@@ -1068,9 +1068,25 @@ class TestHarvestStats(unittest.TestCase):
             shutil.rmtree(d)
 
 
+class TestSlipUnico(unittest.TestCase):
+    """D5: una sola definición de patinaje para la vista en vivo, el grabador y el historial."""
+
+    def test_rueda_bloqueada_acotada_al_100(self):
+        wt = [{}, {}, {'longSlip': 1.8}, {'longSlip': -0.2}]
+        self.assertAlmostEqual(ec.slip_percent({'speed': 5.0, 'wheelTraction': wt}), 60.0)   # (100 + 20) / 2
+
+    def test_mr_manda(self):
+        self.assertAlmostEqual(ec.slip_percent({'speed': 5.0, 'mrAvgDrivenWheelsSlip': 0.07,
+                                                'wheelTraction': [{}, {}, {'longSlip': 0.5}, {'longSlip': 0.5}]}), 7.0)
+
+    def test_muestra_grabada_nueva_y_antigua(self):
+        self.assertEqual(ec.sample_slip({'slip': 7.5, 'wheelSlipRL': 50, 'wheelSlipRR': 50}), 7.5)
+        self.assertEqual(ec.sample_slip({'wheelSlipRL': 10, 'wheelSlipRR': 20}), 15.0)
+
+
 def sowing(**kw):
     d = payload(workType='SOWER', implementName='Amazone Cirrus', vehicleName='Fendt 724', speed=10.0, workWidth=6.0,
-                fuelUsagePerHour=24.0, seedCapacityL=3000.0, seedLiters=3000.0, seedPct=100.0, seedRateLHa=200.0,
+                fuelUsage=24.0, seedCapacityL=3000.0, seedLiters=3000.0, seedPct=100.0, seedRateLHa=200.0,
                 seedFruitType='WHEAT', seedPricePerLiter=0.5, fieldId=7, fieldAreaHa=10.0)
     d.update(kw)
     return d

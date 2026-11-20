@@ -1,16 +1,16 @@
 """
-telemetry_source.py — Telemetría local sin backend: la GUI hace de servidor de la Named Pipe.
+telemetry_source.py — Telemetría local: la GUI hace de servidor de la Named Pipe.
 
 El mod SHTelemetry (Lua) abre `\\\\.\\pipe\\SHTelemetry` como cliente y escribe una línea JSON por
-muestra. Hasta ahora quien escuchaba era el backend Node; aquí lo hace Python (ctypes, solo Windows)
-sin tocar el mod. Incluye lo que el backend aporta a la GUI:
+muestra; aquí escucha Python (ctypes, solo Windows). El backend Node que lo hacía antes se retiró el 2026-11-20,
+así que este módulo es la ÚNICA implementación de la normalización y la grabación (D13):
 
-  · Normalizer      — fusiona las muestras y añade los alias del payload (engineSpeed, fuelLiters…).
+  · Normalizer      — fusiona las muestras (cada línea del mod trae solo lo que cambia) con los nombres del mod.
   · PipeServer      — servidor de la pipe en un hilo.
   · SessionRecorder — graba Data/sessions/<campo_N|sin_campo>/*.jsonl con el MISMO formato y
-                      condiciones que el backend (1 muestra/s, solo trabajo en campo).
+                      1 muestra/s de trabajo en campo y de transporte (con histéresis).
 
-Solo debe haber UN servidor por pipe: si el backend ya la tiene, PipeServer.open() devuelve False.
+Solo puede haber UN servidor por pipe: si otro programa ya la tiene, PipeServer.open() devuelve False.
 """
 import ctypes
 import json
@@ -20,9 +20,12 @@ import sys
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import efficiency_core as ec   # noqa: E402  (definición única del patinaje, D5)
+
 DEFAULT_PIPE = 'SHTelemetry'
 
-# Igual que RECORDABLE_WORK_TYPES del backend (telemetry.js): TRANSPORT y UNKNOWN no se graban.
+# Trabajo en campo que se graba; TRANSPORT y UNKNOWN se graban como transporte (record_kind) o no se graban.
 RECORDABLE_WORK_TYPES = {'HARVESTER', 'SOWER', 'CULTIVATOR', 'PLOW', 'MOWER', 'BALER',
                          'SPRAYER', 'FERTILIZER', 'FIELDWORK'}
 RECORD_EVERY_S = 1.0
@@ -38,7 +41,7 @@ _VEHICLE_FIELDS = {'rpm': 0, 'speed': 0, 'torqueNm': 0, 'powerKW': 0, 'motorLoad
 
 
 def resolve_pipe_name(raw=None):
-    """Acepta 'SHTelemetry', '\\\\.\\pipe\\SHTelemetry' o con comillas (como el .env del backend)."""
+    """Acepta 'SHTelemetry', '\\\\.\\pipe\\SHTelemetry' o con comillas (como la variable NAMED_PIPE_NAME)."""
     raw = (raw if raw is not None else os.environ.get('NAMED_PIPE_NAME', '')).strip().strip('"\'')
     base = re.sub(r'^.*\\pipe[\\/]*', '', raw, flags=re.I)
     base = re.sub(r'^\.\\+', '', base)
@@ -135,27 +138,11 @@ class Normalizer:
                 'groundType': w.get('groundType') or None, 'rrFx': keep('rrFx'), 'pressureFx': keep('pressureFx')}
 
     def payload(self):
-        """Mismos alias que toClientPayload del backend, para que el resto del código no cambie."""
+        """Estado fusionado con los nombres del mod (sin alias, D7). El patinaje lo calcula efficiency_core.slip_percent."""
         p = dict(self.state)
         wt = p.get('wheelTraction')
         p['wheelTraction'] = wt if isinstance(wt, list) and len(wt) >= 4 else [self._wheel({'position': pos}) for pos in ('FL', 'FR', 'RL', 'RR')]
-        p['engineSpeed'] = _num(p.get('rpm'))
-        p['motorTorque'] = _num(p.get('torqueNm'))
-        p['fuelUsagePerHour'] = _num(p.get('fuelUsage'))
-        p['fuelLiters'] = _num(p.get('fuelLevel'))          # el mod manda los litros en fuelLevel
-        p['fuelPercentage'] = p.get('fuelPercentage', 100.0)
-        p['motorTemperature'] = p.get('motorTemperature', 20.0)
-        p['currentGear'] = p.get('gearName', 'N')
-        p['powerHP'] = _num(p.get('powerKW')) * 1.35962
-        if p.get('mrAvgDrivenWheelsSlip') is None:
-            slips = []
-            for w in p['wheelTraction'][2:4]:
-                raw = abs(_num(w['longSlip'] if w['longSlip'] is not None else w['slip']))
-                if raw > 0:
-                    slips.append(raw)
-            p['mrAvgDrivenWheelsSlip'] = sum(slips) / len(slips) if slips else 0.0
         p['isRealData'] = self.real_data
-        p['isConnected'] = self.real_data
         return p
 
 
@@ -199,7 +186,7 @@ class PipeServer(threading.Thread):
         self._halt = threading.Event()   # no usar `_stop`: lo emplea threading.Thread internamente
 
     def open(self):
-        """Crea la pipe. False si no se puede (otro programa —p. ej. el backend— ya la tiene)."""
+        """Crea la pipe. False si no se puede (otro programa —otra GUI, SimHub— ya la tiene)."""
         if sys.platform != 'win32':
             self.error = 'La Named Pipe solo existe en Windows'
             return False
@@ -208,7 +195,7 @@ class PipeServer(threading.Thread):
                                      _PIPE_TYPE_BYTE_WAIT, 1, 0, 65536, 0, None)
         if h is None or h == _INVALID_HANDLE:
             code = ctypes.get_last_error()
-            self.error = ('La pipe %s ya está en uso (¿backend en marcha?)' % self.pipe_name
+            self.error = ('La pipe %s ya está en uso (¿otra GUI abierta, o SimHub?)' % self.pipe_name
                           if code in (_ERROR_ACCESS_DENIED, _ERROR_PIPE_BUSY) else 'No se pudo crear la pipe (error %d)' % code)
             return False
         self._handle = h
@@ -253,7 +240,7 @@ class PipeServer(threading.Thread):
 # ── Grabación de sesiones ────────────────────────────────────────────────────
 
 class SessionRecorder:
-    """Equivale a _logSample del backend: mismas condiciones, mismo archivo y mismo formato."""
+    """Graba Data/sessions/<campo_N|sin_campo>/<fecha>_<vehículo>_<trabajo>.jsonl (1 muestra/s)."""
 
     def __init__(self, sessions_dir):
         self.sessions_dir = sessions_dir
@@ -315,6 +302,7 @@ class SessionRecorder:
             'gear': d.get('gearName') or 'N',
             'wheelSlipRL': slip(2),
             'wheelSlipRR': slip(3),
+            'slip': round(ec.slip_percent(d), 1),                  # patinaje de ruedas motrices (D5: misma definición que en vivo)
             'pitch': round(_num(d.get('pitch')), 2),
             'roll': round(_num(d.get('roll')), 2),
             'totalMassT': round(total / 9.81, 2) if total > 0 else d.get('totalMassT') or 0,
@@ -615,7 +603,7 @@ class ValidationLog:
 # ── Fuente local completa: pipe + normalización + grabación ──────────────────
 
 class LocalSource:
-    """Lo que la GUI necesita de un 'feed': payload, stamp y error. Sin backend."""
+    """Lo que la GUI necesita de un 'feed': payload, stamp y error."""
 
     def __init__(self, pipe_name, sessions_dir, log_dir=None):
         self.pipe_name = pipe_name

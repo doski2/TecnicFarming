@@ -4,23 +4,20 @@ efficiency_gui.py — Dashboard v2: eficiencia de trabajo en una sola pantalla (
 Responde, para cada vehículo + herramienta + campo: ¿a qué velocidad trabajar para gastar lo
 mínimo de combustible sin sobrecargar el motor ni pasarse de lo que aguanta el apero?
 
-Uso:   python Scripts/efficiency_gui.py [--source auto|pipe|http] [--url http://127.0.0.1:8080]
-Datos: tiempo real e historial desde Data/sessions/*/*.jsonl. Solo biblioteca estándar.
-  · Modo local (pipe): la GUI recibe la telemetría del mod por la Named Pipe y graba las sesiones.
-    No hace falta el backend Node (ver telemetry_source.py).
-  · Modo backend (http): lee GET /api/telemetry/current; el backend es quien graba.
-  · auto (por defecto): local si la pipe está libre; si el backend ya la tiene, usa el backend.
+Uso:   python Scripts/efficiency_gui.py [--monitor N] [--pipe NOMBRE]
+Datos: la GUI recibe la telemetría del mod por la Named Pipe, graba las sesiones en Data/sessions/*/*.jsonl y lee de
+ahí el historial (ver telemetry_source.py). Solo biblioteca estándar. El backend Node se retiró el 2026-11-20.
+La ventana se abre maximizada en el monitor N (por defecto el 2; si no existe, en el principal).
 La lógica de cálculo está en efficiency_core.py.
 """
 import argparse
+import ctypes
 import json
 import os
 import sys
 import threading
 import time
 import tkinter as tk
-import urllib.error
-import urllib.request
 from tkinter import ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -104,22 +101,40 @@ def nice_scale(vmax, ticks=4):
 
 # ── Lectura de datos en segundo plano ────────────────────────────────────────
 
-class _HistoryThread(threading.Thread):
-    """Base: recarga el historial de sesiones cada HISTORY_EVERY_S sin bloquear la interfaz."""
+class LocalFeed(threading.Thread):
+    """
+    La GUI es el servidor de la pipe y graba las sesiones (telemetry_source.LocalSource). Este hilo recarga además el
+    historial de sesiones cada HISTORY_EVERY_S sin bloquear la interfaz.
+    """
 
-    def __init__(self):
+    def __init__(self, source):
         super().__init__(daemon=True)
+        self.source = source
+        self.recorder = source.recorder
         self.history = []
         self.history_stamp = 0.0
         self.save_info = None
         self.harvest_stats = []
         self.sowing_stats = []
-        self.recorder = None
         self._last_history = 0.0
         self._halt = threading.Event()   # no usar `_stop`: lo emplea threading.Thread internamente
 
+    payload = property(lambda self: self.source.payload)
+    stamp = property(lambda self: self.source.stamp)
+    error = property(lambda self: self.source.error)
+
+    def start(self):
+        self.source.start()
+        super().start()
+
     def stop(self):
         self._halt.set()
+        self.source.stop()
+
+    def run(self):
+        while not self._halt.is_set():
+            self._reload_history()
+            self._halt.wait(POLL_S)
 
     def _reload_history(self):
         now = time.monotonic()
@@ -136,73 +151,75 @@ class _HistoryThread(threading.Thread):
             print('historial:', e, file=sys.stderr)
 
 
-class Feed(_HistoryThread):
-    """Modo backend: consulta GET /api/telemetry/current."""
-    mode = 'backend'
-
-    def __init__(self, url):
-        super().__init__()
-        self.url = url.rstrip('/') + '/api/telemetry/current'
-        self.payload = None
-        self.stamp = 0.0
-        self.error = 'Conectando…'
-        self.note = ''   # p. ej. por qué no se pudo abrir la pipe local
-
-    def run(self):
-        while not self._halt.is_set():
-            try:
-                with urllib.request.urlopen(self.url, timeout=1.5) as r:
-                    self.payload = json.loads(r.read().decode('utf-8'))
-                self.stamp = time.monotonic()
-                self.error = ''
-            except (urllib.error.URLError, OSError, ValueError) as e:
-                self.error = 'Sin conexión con el backend (%s)' % getattr(e, 'reason', e)
-                if self.note:
-                    self.error += ' · ' + self.note
-            self._reload_history()
-            self._halt.wait(POLL_S)
+def build_feed(pipe):
+    """Abre la pipe como servidor. Si no se puede (otra GUI abierta, o SimHub con la pipe), se sale con el motivo."""
+    local = ts.LocalSource(ts.resolve_pipe_name(pipe), SESSIONS_DIR, VALIDATION_LOG_DIR)
+    if not local.open():
+        raise SystemExit(local.error)
+    return LocalFeed(local)
 
 
-class LocalFeed(_HistoryThread):
-    """Modo local: la GUI es el servidor de la pipe y graba las sesiones (sin backend)."""
-    mode = 'local'
+# ── Monitor donde se abre la ventana (punto 12) ──────────────────────────────
 
-    def __init__(self, source):
-        super().__init__()
-        self.source = source
-        self.recorder = source.recorder
+def list_monitors():
+    """
+    Monitores de Windows como [(x, y, ancho, alto, principal)] del área de trabajo (sin la barra de tareas), en el
+    orden de Windows. Lista vacía si no se pueden consultar (otro sistema, error de ctypes).
+    """
+    if sys.platform != 'win32':
+        return []
+    try:
+        from ctypes import wintypes
 
-    payload = property(lambda self: self.source.payload)
-    stamp = property(lambda self: self.source.stamp)
-    error = property(lambda self: self.source.error)
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', wintypes.RECT), ('rcWork', wintypes.RECT),
+                        ('dwFlags', wintypes.DWORD)]
 
-    def start(self):
-        self.source.start()
-        super().start()
+        user32 = ctypes.windll.user32
+        out = []
+        proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                                    wintypes.LPARAM)
 
-    def stop(self):
-        super().stop()
-        self.source.stop()
+        def cb(hmon, _hdc, _rect, _data):
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(MONITORINFO)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcWork
+                out.append((r.left, r.top, r.right - r.left, r.bottom - r.top, bool(mi.dwFlags & 1)))
+            return True
 
-    def run(self):
-        while not self._halt.is_set():
-            self._reload_history()
-            self._halt.wait(POLL_S)
+        user32.EnumDisplayMonitors(None, None, proc_t(cb), 0)
+        return out
+    except (AttributeError, OSError, ValueError):
+        return []
 
 
-def build_feed(source, url, pipe):
-    """auto/pipe: intenta ser el servidor de la pipe; http (o pipe ocupada en auto): usa el backend."""
-    if source in ('auto', 'pipe'):
-        local = ts.LocalSource(ts.resolve_pipe_name(pipe), SESSIONS_DIR, VALIDATION_LOG_DIR)
-        if local.open():
-            return LocalFeed(local)
-        if source == 'pipe':
-            raise SystemExit(local.error)
-        print('%s → usando el backend en %s' % (local.error, url), file=sys.stderr)
-        feed = Feed(url)
-        feed.note = local.error
-        return feed
-    return Feed(url)
+def pick_monitor(monitors, number):
+    """
+    Monitor `number` (1 = el principal, 2 = el siguiente por la izquierda…). Si no existe, el principal.
+    Devuelve (x, y, ancho, alto) o None si no hay lista.
+    """
+    if not monitors:
+        return None
+    primary = [m for m in monitors if m[4]] or monitors[:1]
+    others = sorted((m for m in monitors if m is not primary[0]), key=lambda m: (m[0], m[1]))
+    ordered = primary + others
+    m = ordered[number - 1] if 1 <= number <= len(ordered) else ordered[0]
+    return m[:4]
+
+
+def place_window(win, number):
+    """Coloca la ventana en el monitor pedido y la maximiza allí."""
+    area = pick_monitor(list_monitors(), number)
+    if area is None:
+        return
+    x, y, w, h = area
+    win.geometry('%dx%d+%d+%d' % (min(1600, w), min(900, h), x + 20, y + 20))
+    win.update_idletasks()
+    try:
+        win.wm_state('zoomed')         # Windows maximiza en el monitor donde está la ventana (App tapa .state)
+    except tk.TclError:
+        win.geometry('%dx%d+%d+%d' % (w, h, x, y))
 
 
 # ── Widgets de ayuda ─────────────────────────────────────────────────────────
@@ -716,7 +733,7 @@ class App(tk.Tk):
         veh = d.get('vehicleName') or ''
         impl = d.get('implementName') or ''
         work = (d.get('workType') or '').upper()
-        if d:   # sin datos (backend caído) se conserva la herramienta y la sesión en curso
+        if d:   # sin datos (juego desconectado) se conserva la herramienta y la sesión en curso
             self._sync_impl_entries(impl or '(sin implemento)')
         if d:
             self.tracker.update(d.get('fieldId'), time.monotonic())
@@ -771,6 +788,8 @@ class App(tk.Tk):
 
     def _remember_auto_width(self, d):
         """Guarda el último ancho detectado por herramienta: la tabla lo usa para calcular L/ha de otras combinaciones."""
+        if d and d.get('telemetrySource') == 'mock':
+            return                     # el simulador no debe ensuciar la configuración real
         auto = round(ec._num(d.get('workWidth')), 1) if d else 0.0
         if auto > 0 and self.impl_key and abs(self._impl_cfg().get('auto_width', 0.0) - auto) >= 0.05:
             entry = dict(self._impl_cfg()) or {'width': 0.0, 'max_speed': 0.0}
@@ -797,17 +816,14 @@ class App(tk.Tk):
             self.lbl_campo.config(text='Campo · manual')
 
     def _draw_connection(self, d):
-        where = 'local' if self.feed.mode == 'local' else 'backend'
         if d is None:
-            self.lbl_conn.config(text='● Sin datos · ' + where, fg=RED)
-        elif not d.get('isRealData') and self.feed.mode == 'local':
-            self.lbl_conn.config(text='● Esperando a FS25 · local', fg=AMBER)
+            self.lbl_conn.config(text='● Sin datos', fg=RED)
+        elif not d.get('isRealData'):
+            self.lbl_conn.config(text='● Esperando a FS25', fg=AMBER)
         elif d.get('telemetrySource') == 'mock':
-            self.lbl_conn.config(text='● Simulado · ' + where, fg=AMBER)
-        elif d.get('isRealData'):
-            self.lbl_conn.config(text='● FS25 en vivo · ' + where, fg=LIME)
+            self.lbl_conn.config(text='● Simulado (no se graba)', fg=AMBER)
         else:
-            self.lbl_conn.config(text='● Backend sin FS25', fg=AMBER)
+            self.lbl_conn.config(text='● FS25 en vivo', fg=LIME)
 
     def _draw_footer(self):
         h = len(self.feed.history)
@@ -820,9 +836,7 @@ class App(tk.Tk):
         ref = ('Velocidad de referencia: historial de %s (%d muestras)' % (scope, self.hist['samples'])) if self.hist \
             else 'Velocidad de referencia: valores de referencia (aún sin historial suficiente)'
         rec = self.feed.recorder
-        if rec is None:
-            grab = 'Grabación: la hace el backend'
-        elif rec.error:
+        if rec.error:
             grab = 'Grabación: ' + rec.error
         elif self.payload.get('isRecording'):
             if st.get('transport'):
@@ -1244,23 +1258,22 @@ class App(tk.Tk):
 
 def main():
     ap = argparse.ArgumentParser(description='GUI de eficiencia de trabajo (TecnicFarming)')
-    ap.add_argument('--source', choices=('auto', 'pipe', 'http'), default='auto',
-                    help='pipe = local sin backend; http = leer del backend; auto = pipe si está libre (por defecto)')
-    ap.add_argument('--url', default=os.environ.get('TF_BACKEND_URL', 'http://127.0.0.1:8080'),
-                    help='URL del backend para el modo http (por defecto http://127.0.0.1:8080)')
     ap.add_argument('--pipe', default=os.environ.get('NAMED_PIPE_NAME', ''),
                     help='nombre de la Named Pipe (por defecto SHTelemetry, como el mod)')
+    ap.add_argument('--monitor', type=int, default=int(os.environ.get('TF_MONITOR', '2') or 2),
+                    help='monitor donde se abre: 1 = principal, 2 = segundo (por defecto; si no hay, el principal)')
     args = ap.parse_args()
 
-    try:   # nitidez en pantallas con escala > 100 %
-        import ctypes
+    try:   # nitidez en pantallas con escala > 100 % (antes de crear la ventana y de medir los monitores)
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
-    except (ImportError, AttributeError, OSError):
+    except (AttributeError, OSError):
         pass
 
-    feed = build_feed(args.source, args.url, args.pipe)
+    feed = build_feed(args.pipe)
     feed.start()
-    App(feed).mainloop()
+    app = App(feed)
+    place_window(app, args.monitor)
+    app.mainloop()
 
 
 if __name__ == '__main__':

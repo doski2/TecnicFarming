@@ -52,7 +52,7 @@ IMPLEMENT_HINTS = [
     (re.compile(r'cultivador|cultivator|grubber', re.I),          {'min': 9.0, 'idealLo': 12.0, 'idealHi': 15.0, 'max': 18.0}),
 ]
 
-# Tipos de trabajo que cuentan como "trabajo en campo" (los mismos que graba el backend).
+# Tipos de trabajo que cuentan como "trabajo en campo" (los mismos que graba telemetry_source.SessionRecorder).
 WORKING_TYPES = {'HARVESTER', 'HARVESTING', 'SOWER', 'CULTIVATOR', 'PLOW', 'MOWER',
                  'BALER', 'SPRAYER', 'FERTILIZER', 'FIELDWORK'}
 
@@ -66,7 +66,7 @@ WEAR_WARN, WEAR_CRIT = 0.60, 0.85           # vehicleWearAmount 0-1
 DAMAGE_WARN, DAMAGE_CRIT = 10.0, 30.0       # tractorDamage %
 SLOPE_WARN, SLOPE_CRIT = 10.0, 18.0         # grados
 FUEL_WARN, FUEL_CRIT = 15.0, 8.0            # % de depósito
-MIN_WORK_SPEED = 0.3                        # km/h, igual que el grabador del backend
+MIN_WORK_SPEED = 0.3                        # km/h; el grabador usa histéresis 0,5 / 0,2 (N17)
 
 WEIGHTS = {'load': 0.30, 'speed': 0.25, 'slip': 0.20, 'rpm': 0.15, 'fuel': 0.10}
 
@@ -222,8 +222,13 @@ SLIP_MIN_SPEED_KMH = 1.0   # por debajo, el patinaje de MR es ruido (parado da 0
 
 
 def slip_percent(d):
-    """Patinaje medio de las ruedas motrices en %. Prioridad: valor de MoreRealistic (0-1).
-    Con el vehículo casi parado devuelve 0 (si la muestra trae `speed`)."""
+    """
+    Patinaje de las ruedas motrices en % (0-100). ÚNICA definición (D5): la usan la vista en vivo, el grabador
+    (campo `slip` de cada muestra) y el historial.
+    Prioridad: mrAvgDrivenWheelsSlip de MoreRealistic (0-1, media de las ruedas motrices); si no llega, la media de
+    |longSlip| de las ruedas traseras (0-1; con la rueda bloqueada pasa de 1 y se acota al 100 %).
+    Con el vehículo casi parado devuelve 0 (si la muestra trae `speed`, N18).
+    """
     if 'speed' in d and abs(_num(d.get('speed'))) < SLIP_MIN_SPEED_KMH:
         return 0.0
     mr = _num(d.get('mrAvgDrivenWheelsSlip'))
@@ -231,18 +236,18 @@ def slip_percent(d):
         return min(100.0, mr * 100.0)
     wt = d.get('wheelTraction')
     if isinstance(wt, list) and len(wt) >= 4:
-        vals = []
-        for w in wt[2:4]:
-            if not isinstance(w, dict):
-                continue
-            raw = w.get('longSlip')
-            if raw is None:
-                raw = w.get('slip', 0)
-            raw = abs(_num(raw))
-            vals.append(raw * 100.0 if raw <= 1 else raw)
+        vals = [min(100.0, abs(_num(w.get('longSlip'))) * 100.0) for w in wt[2:4] if isinstance(w, dict)]
         if vals:
             return sum(vals) / len(vals)
     return 0.0
+
+
+def sample_slip(s):
+    """Patinaje (%) de una muestra grabada: el campo `slip` (slip_percent al grabar) o, en las antiguas, la media de
+    las traseras (wheelSlipRL/RR)."""
+    if isinstance(s.get('slip'), (int, float)):
+        return float(s['slip'])
+    return (abs(_num(s.get('wheelSlipRL'))) + abs(_num(s.get('wheelSlipRR')))) / 2.0
 
 
 GAME_LIMIT_MAX = 40.0   # por encima es la velocidad del propio vehículo, no el límite de una herramienta
@@ -364,7 +369,7 @@ def work_mode(d):
 
 
 def is_working(d):
-    """Mismo criterio que el grabador del backend: apero bajado + moviéndose + trabajo en campo."""
+    """Criterio del grabador (SessionRecorder): apero bajado + moviéndose + trabajo en campo."""
     if d.get('isInVehicle') is False:
         return False
     if (d.get('workType') or '').upper() not in WORKING_TYPES:
@@ -466,7 +471,7 @@ def fuel_percent(d):
 def protection_checks(d, prof):
     """Lista de comprobaciones: [{'id','label','value','limit','status'}]."""
     load = _num(d.get('motorLoad'))
-    rpm = _num(d.get('engineSpeed', d.get('rpm')))
+    rpm = _num(d.get('rpm'))
     speed = abs(_num(d.get('speed')))
     temp = _num(d.get('motorTemperature'))
     slip = slip_percent(d)
@@ -555,7 +560,7 @@ def build_advice(d, prof, rec, checks, limit=6):
     load = _num(d.get('motorLoad'))
     slip = slip_percent(d)
     slope = slope_degrees(d)
-    rpm = _num(d.get('engineSpeed', d.get('rpm')))
+    rpm = _num(d.get('rpm'))
     by_id = {c['id']: c for c in checks}
 
     if speed >= MIN_WORK_SPEED:
@@ -638,7 +643,7 @@ def build_advice(d, prof, rec, checks, limit=6):
 
 def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None, hist_alt=None):
     """
-    Todo lo que la GUI muestra para una muestra de telemetría `d` (payload del backend).
+    Todo lo que la GUI muestra para una muestra de telemetría `d` (payload de telemetry_source.Normalizer).
     `hist` es el grupo de historial aplicable (ver select_history) o None. En transporte, `hist_alt` es el del otro
     estado de carga (vacío frente a cargado) para comparar.
     """
@@ -658,8 +663,8 @@ def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None, hist_alt=
 
     speed = abs(_num(d.get('speed')))
     load = _num(d.get('motorLoad'))
-    rpm = _num(d.get('engineSpeed', d.get('rpm')))
-    lph = _num(d.get('fuelUsagePerHour', d.get('consumption')))
+    rpm = _num(d.get('rpm'))
+    lph = _num(d.get('fuelUsage'))
     slip = slip_percent(d)
     slope = slope_degrees(d)
     pitch_now = _num(d.get('pitch'))
@@ -722,7 +727,7 @@ def analyze_live(d, width_m=0.0, max_speed=None, price=0.0, hist=None, hist_alt=
     checks = protection_checks(d, prof)
     advice = build_advice(d, prof, rec, checks)
 
-    fuel_l = _num(d.get('fuelLiters'))
+    fuel_l = _num(d.get('fuelLevel'))           # el mod manda los litros del depósito en fuelLevel
     return {
         'mode': mode, 'working': working, 'transport': transport, 'moving': moving, 'profile': prof,
         'cargo': cargo, 'cargo_pct': _num(d.get('cargoPct')), 'cargo_mass_t': _num(d.get('cargoMassT')),
@@ -770,7 +775,7 @@ class SessionAccumulator:
             return
         speed = abs(_num(d.get('speed')))
         load = _num(d.get('motorLoad'))
-        lph = _num(d.get('fuelUsagePerHour', d.get('consumption')))
+        lph = _num(d.get('fuelUsage'))
         slip = slip_percent(d)
 
         self.work_s += dt
@@ -857,7 +862,7 @@ def aggregate_samples(samples, campo=None, date=''):
             g['sessions'] = 1
             g['lastDate'] = date
             groups[key] = g
-        slip = (abs(_num(s.get('wheelSlipRL'))) + abs(_num(s.get('wheelSlipRR')))) / 2.0
+        slip = sample_slip(s)
         rpm = _num(s.get('rpm'))
         g['samples'] += 1
         g['speed'] += speed
@@ -1212,7 +1217,7 @@ class HarvestTracker:
 
         speed = abs(_num(d.get('speed')))
         width = _num(d.get('workWidth'))
-        lph = _num(d.get('fuelUsagePerHour', d.get('consumption')))
+        lph = _num(d.get('fuelUsage'))
         header_idle = bool(d.get('implementLowered')) and speed >= MIN_WORK_SPEED and d.get('isThreshing') is False
         working = is_working(d)
         area_h = speed * width / 10.0 if working else 0.0      # km/h × m / 10 = ha/h
@@ -1442,7 +1447,7 @@ class SowingTracker:
 
         speed = abs(_num(d.get('speed')))
         width = _num(d.get('workWidth'))
-        lph = _num(d.get('fuelUsagePerHour', d.get('fuelUsage')))
+        lph = _num(d.get('fuelUsage'))
         working = is_working(d)
         area_h = area_rate(speed, width) if working else 0.0
         if working:

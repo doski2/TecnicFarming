@@ -34,7 +34,7 @@ function SHTelemetry:initPipe(dt)
 	if SHTelemetry.Context.shfile ~= nil then return end
 
 	-- Intentar reconectar cada 300 ciclos (~10s a 33ms/ciclo), sin límite de reintentos.
-	-- Así el dashboard puede arrancarse en cualquier momento mientras se juega.
+	-- Así la GUI puede arrancarse en cualquier momento mientras se juega.
 	if SHTelemetry.Context.updateCount == 0 then
 		local success, result = pcall(function()
 			return io.open(SHTelemetry.Context.pipeName, "w")
@@ -98,7 +98,7 @@ function SHTelemetry:logThrottled(key, msg, intervalMs)
 	end
 end
 
--- Datos de la partida (V6). Ni el backend ni la GUI los usan (solo SimHub), y algunos
+-- Datos de la partida (V6). La GUI no los usa (solo SimHub), y algunos
 -- campos del SDK pueden ser nil: se leen aparte y con pcall para no perder el frame.
 function SHTelemetry:captureMissionInfo(t)
 	local mission = g_currentMission
@@ -439,37 +439,9 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 			SHTelemetry.Telemetry.rpm = 0  -- Sin motor, RPM es 0
 			SHTelemetry.Telemetry.motorLoad = 0
 		end
-		-- Posiciones
-		SHTelemetry.Telemetry.vehicleComponents = {}
-		if not vehicle.isBroken then
-			for k, component in ipairs(vehicle.components) do
-				local nodeData = {}
-				local angularVelocityX, angularVelocityY, angularVelocityZ = getAngularVelocity(component.node)
-				nodeData.angularVelocityX = angularVelocityX
-				nodeData.angularVelocityY = angularVelocityY
-				nodeData.angularVelocityZ = angularVelocityZ
+		-- (vehicleComponents retirado el 2026-11-20, puntos 9 y 11: velocidades, posición y cuaternión de cada
+		-- componente físico a 30 Hz; ni la GUI ni SimHub los usaban y eran la parte más pesada del JSON)
 
-				local linearVelocityX, linearVelocityY, linearVelocityZ = getLinearVelocity(component.node)
-				nodeData.linearVelocityX = linearVelocityX
-				nodeData.linearVelocityY = linearVelocityY
-				nodeData.linearVelocityZ = linearVelocityZ
-
-				local worldTranslationX, worldTranslationY, worldTranslationZ = getWorldTranslation(component.node)
-				nodeData.worldTranslationX = worldTranslationX
-				nodeData.worldTranslationY = worldTranslationY
-				nodeData.worldTranslationZ = worldTranslationZ
-
-				local qx, qy, qz, qw = getQuaternion(component.node)
-				nodeData.quaternionX = qx
-				nodeData.quaternionY = qy
-				nodeData.quaternionZ = qz
-				nodeData.quaternionW = qw
-
-				SHTelemetry.Telemetry.vehicleComponents[k] = nodeData
-		
-			end
-		end
-		
 		-- Capturar datos extendidos (MoreRealistic_FS25, posición, ruedas, etc.)
 		if SHTelemetry.captureExtendedData ~= nil then
 			pcall(function()
@@ -491,7 +463,7 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 			SHTelemetry.Context.shfile:flush()
 		end)
 		if not okWrite then
-			-- Pipe cerrado (backend reiniciado/caído): soltar el handle para que initPipe reintente
+			-- Pipe cerrada (GUI cerrada o reiniciada): soltar el handle para que initPipe reintente
 			pcall(function() SHTelemetry.Context.shfile:close() end)
 			SHTelemetry.Context.shfile = nil
 			SHTelemetry.Context.pipeAvailable = false

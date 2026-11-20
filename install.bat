@@ -1,76 +1,38 @@
 @echo off
+chcp 65001 >nul 2>&1
 REM ═══════════════════════════════════════════════════════
-REM Script de Instalación - Dashboard FS25
+REM Comprobación de requisitos - TecnicFarming
+REM Solo hace falta Python 3.10+ con tkinter (biblioteca estándar).
+REM El backend Node se retiró el 2026-11-20: ya no hay npm install.
 REM ═══════════════════════════════════════════════════════
 
 echo.
-echo ╔═══════════════════════════════════════════════════════╗
-echo ║  Dashboard Telemetria - Farming Simulator 25         ║
-echo ║  Script de Instalación Automática                   ║
-echo ╚═══════════════════════════════════════════════════════╝
-echo.
-
-REM Verificar si Node.js está instalado
-echo [1/4] Verificando Node.js...
-node --version >nul 2>&1
+echo [1/2] Verificando Python...
+python --version >nul 2>&1
 if errorlevel 1 (
-    echo ❌ Node.js no está instalado
-    echo.
-    echo Descargalo desde: https://nodejs.org/
-    echo Luego ejecuta este script nuevamente
+    echo [ERROR] Python no está instalado o no está en el PATH
+    echo         Descárgalo desde https://www.python.org/ ^(marca "Add python.exe to PATH"^)
     pause
     exit /b 1
 )
-for /f "tokens=*" %%i in ('node --version') do set NODE_VERSION=%%i
-echo ✓ Node.js %NODE_VERSION% encontrado
-echo.
+for /f "tokens=*" %%i in ('python --version') do set PY_VERSION=%%i
+echo [OK] %PY_VERSION%
 
-REM Cambiar a directorio backend
-cd Dashboard\backend
-
-REM Instalar dependencias
-echo [2/4] Instalando dependencias npm...
-echo.
-call npm install
+echo [2/2] Verificando tkinter...
+python -c "import tkinter" >nul 2>&1
 if errorlevel 1 (
-    echo.
-    echo ❌ Error instalando dependencias
+    echo [ERROR] Falta tkinter: reinstala Python marcando "tcl/tk and IDLE"
     pause
     exit /b 1
 )
-echo.
-echo ✓ Dependencias instaladas
-echo.
+echo [OK] tkinter disponible
 
-REM Crear archivo .env
-echo [3/4] Configurando variables de entorno...
-if exist .env (
-    echo ✓ .env ya existe
-) else (
-    if exist .env.example (
-        copy .env.example .env >nul
-        echo ✓ Archivo .env creado
-    ) else (
-        echo ⚠️  No se encontró .env.example
-    )
-)
 echo.
-
-REM Resumen
-echo [4/4] Resumen de configuración
+echo Próximos pasos:
+echo    1. Copia la carpeta SHTelemetry a mods\ de FS25 ^(o el .zip^)
+echo    2. Ejecuta start_eficiencia.bat y entra en la partida
+echo    3. Sin juego: start_with_mock.bat
 echo.
-echo ═══════════════════════════════════════════════════════
-echo  ✓ Node.js: %NODE_VERSION%
-echo  ✓ npm: %npm version%
-echo  ✓ Dependencias: OK
-echo  ✓ Configuración: OK
-echo ═══════════════════════════════════════════════════════
-echo.
-echo 🚀 Próximos pasos:
-echo.
-echo    1. Solo la GUI (sin backend): ejecuta start_eficiencia.bat
-echo    2. Con backend: ejecuta start.bat (abre tambien la GUI)
-echo.
-echo 📖 Documentación: Docs\Setup\INSTALACION.md
+echo Documentación: Docs\Setup\INSTALACION.md
 echo.
 pause

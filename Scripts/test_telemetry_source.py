@@ -38,18 +38,20 @@ class TestPipeName(unittest.TestCase):
 
 
 class TestNormalizer(unittest.TestCase):
-    def test_alias_del_payload(self):
+    def test_payload_con_los_nombres_del_mod(self):
         n = ts.Normalizer()
         n.real_data = True
         p = n.feed(raw())
-        self.assertEqual(p['engineSpeed'], 2000)
-        self.assertEqual(p['fuelUsagePerHour'], 25.0)
-        self.assertEqual(p['fuelLiters'], 200.0)
+        self.assertEqual(p['rpm'], 2000)
+        self.assertEqual(p['fuelUsage'], 25.0)
+        self.assertEqual(p['fuelLevel'], 200.0)
         self.assertEqual(p['fuelPercentage'], 40.0)
-        self.assertEqual(p['currentGear'], 'D')
+        self.assertEqual(p['gearName'], 'D')
         self.assertEqual(p['telemetrySource'], 'fs25')
         self.assertTrue(p['isRealData'])
-        self.assertAlmostEqual(p['mrAvgDrivenWheelsSlip'], 0.15)   # media de RL y RR
+        for alias in ('engineSpeed', 'fuelUsagePerHour', 'fuelLiters', 'currentGear', 'motorTorque', 'powerHP'):
+            self.assertNotIn(alias, p)                                # D7: sin alias
+        self.assertNotIn('mrAvgDrivenWheelsSlip', p)                  # D5: no se inventa; slip_percent usa las ruedas
 
     def test_el_limite_de_velocidad_del_mod_pasa_al_payload(self):
         self.assertEqual(ts.Normalizer().feed(raw(speedLimit=12.0))['speedLimit'], 12.0)
@@ -59,16 +61,16 @@ class TestNormalizer(unittest.TestCase):
         n = ts.Normalizer()
         n.feed(raw(rpm=1800, motorTemperature=85.0))
         p = n.feed({'rpm': None, 'motorTemperature': None, 'fuelPercentage': None, 'gearName': None, 'speedLimit': None})
-        self.assertEqual(p['engineSpeed'], 1800)
+        self.assertEqual(p['rpm'], 1800)
         self.assertEqual(p['motorTemperature'], 85.0)
         self.assertEqual(p['fuelPercentage'], 40.0)
-        self.assertEqual(p['currentGear'], 'D')
+        self.assertEqual(p['gearName'], 'D')
 
-    def test_null_sin_dato_previo_usa_el_valor_por_defecto(self):
+    def test_null_sin_dato_previo_no_inventa_valores(self):
+        # Antes se rellenaba con 20 °C y 100 %; ahora falta y la GUI lo muestra como «sin dato»
         p = ts.Normalizer().feed({'motorTemperature': None, 'fuelPercentage': None, 'gearName': None})
-        self.assertEqual(p['motorTemperature'], 20.0)
-        self.assertEqual(p['fuelPercentage'], 100.0)
-        self.assertEqual(p['currentGear'], 'N')
+        for k in ('motorTemperature', 'fuelPercentage', 'gearName'):
+            self.assertNotIn(k, p)
 
     def test_slip_de_mr_manda_si_llega(self):
         p = ts.Normalizer().feed(raw(mrAvgDrivenWheelsSlip=0.07))
@@ -83,7 +85,7 @@ class TestNormalizer(unittest.TestCase):
         n = ts.Normalizer()
         n.feed(raw())
         p = n.feed({'rpm': 1500})
-        self.assertEqual(p['engineSpeed'], 1500)
+        self.assertEqual(p['rpm'], 1500)
         self.assertEqual(p['vehicleName'], 'MF 8570')        # se conserva
 
     def test_bajarse_del_vehiculo_limpia_el_estado(self):
@@ -91,7 +93,7 @@ class TestNormalizer(unittest.TestCase):
         n.feed(raw())
         p = n.feed({'isInVehicle': False})
         self.assertFalse(p['isInVehicle'])
-        self.assertEqual((p['engineSpeed'], p['speed'], p['fuelUsagePerHour']), (0, 0, 0))
+        self.assertEqual((p['rpm'], p['speed'], p['fuelUsage']), (0, 0, 0))
         self.assertFalse(p['implementLowered'])
         self.assertEqual(p['vehicleName'], 'MF 8570')
 
@@ -116,7 +118,6 @@ class TestNormalizer(unittest.TestCase):
     def test_sin_ruedas_hay_cuatro_por_defecto(self):
         p = ts.Normalizer().payload()
         self.assertEqual(len(p['wheelTraction']), 4)
-        self.assertEqual(p['mrAvgDrivenWheelsSlip'], 0.0)
 
     def test_workType_vacio_es_transporte(self):
         self.assertEqual(ts.Normalizer().feed(raw(workType=''))['workType'], 'TRANSPORT')
@@ -143,7 +144,7 @@ class TestRecorder(unittest.TestCase):
         with open(os.path.join(self.dir, rel), encoding='utf-8') as f:
             return [json.loads(l) for l in f if l.strip()]
 
-    def test_formato_igual_al_del_backend(self):
+    def test_formato_de_la_muestra(self):
         self.rec.set_campo(13)
         self.assertTrue(self.rec.log(self.p, now=1793403229))
         folder = os.path.join(self.dir, 'campo_13')
@@ -153,10 +154,11 @@ class TestRecorder(unittest.TestCase):
         s = self.lines('campo_13/' + files[0])[0]
         self.assertEqual(list(s.keys()), [
             'ts', 'campo', 'tractorId', 'workType', 'cropType', 'implementName', 'rpm', 'torque', 'motorLoad',
-            'accelerator', 'fuelUsage', 'speed', 'gear', 'wheelSlipRL', 'wheelSlipRR', 'pitch', 'roll', 'totalMassT',
+            'accelerator', 'fuelUsage', 'speed', 'gear', 'wheelSlipRL', 'wheelSlipRR', 'slip', 'pitch', 'roll', 'totalMassT',
             'frontAxleLoad', 'frontAxleRatio', 'transmissionType', 'cargoMassT', 'cargoPct', 'speedLimit'])
         self.assertEqual((s['ts'], s['campo'], s['tractorId']), (1793403229, 13, 'MF 8570'))
         self.assertEqual((s['wheelSlipRL'], s['wheelSlipRR']), (10.0, 20.0))
+        self.assertEqual(s['slip'], 15.0)               # slip_percent: media de traseras sin el dato de MR
         self.assertEqual(s['accelerator'], 55.5)        # 55.55 se guarda con 1 decimal
         self.assertEqual((s['pitch'], s['roll']), (1.23, -0.5))
         self.assertEqual(s['totalMassT'], 10.19)        # 100 kN / 9.81
@@ -376,7 +378,7 @@ class TestPipeServer(unittest.TestCase):
             self.assertTrue(p['isRealData'])
             self.assertTrue(p['isRecording'])
             self.assertEqual(p['sessionSamples'], 1)
-            self.assertEqual(p['engineSpeed'], 2000)
+            self.assertEqual(p['rpm'], 2000)
         self.assertTrue(self.wait(lambda: src.payload.get('isRealData') is False))
         self.assertIn('desconectado', src.error)
         self.assertTrue(os.path.isdir(os.path.join(d, 'campo_7')))

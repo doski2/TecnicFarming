@@ -38,9 +38,8 @@ build/
 tmp/
 temp/
 
-# Dashboard
-Dashboard/backend/logs/*
-!Dashboard/backend/logs/.gitkeep
+# Restos locales del backend Node retirado el 2026-11-20 (node_modules, .env, logs): se pueden borrar a mano
+Dashboard/
 
 # Mods de terceros (disponibles en sus repositorios originales)
 MoreRealistic_FS25-main/
