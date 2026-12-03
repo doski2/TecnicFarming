@@ -36,7 +36,7 @@ UI_MS = 250
 STALE_S = 3.0
 
 WORK_LABELS = {
-    'HARVESTER': 'Cosecha', 'HARVESTING': 'Cosecha', 'SOWER': 'Siembra', 'SPRAYER': 'Pulverización',
+    'HARVESTER': 'Cosecha', 'SOWER': 'Siembra', 'SPRAYER': 'Pulverización',
     'FERTILIZER': 'Abonado', 'PLOW': 'Arado', 'CULTIVATOR': 'Cultivo', 'MOWER': 'Siega',
     'BALER': 'Empacado', 'TRANSPORT': 'Transporte', 'FIELDWORK': 'Trabajo de campo', 'UNKNOWN': '—',
 }

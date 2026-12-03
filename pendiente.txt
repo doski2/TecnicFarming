@@ -55,6 +55,9 @@ PROXIMA SESION DE JUEGO (jugar normal y pasar el log; revisar Data/logs/validaci
   p) NUEVO 2026-11-20: rendimiento del juego sin vehicleComponents (deberia ir igual o mejor; N4).
   q) NUEVO 2026-12-03 (transmision): en el log, la MF 8570 debe salir transmissionType=hydrostatic (antes "automatic") y un tractor
      CVT (Fendt Vario, Claas Axion...) cvt todo el rato, no a ratos. En la GUI, sin marchas no debe aconsejar "sube/baja de marcha".
+  r) NUEVO 2026-12-03 (carga con powerRatio): la MF 8570 en carretera (sin trillar) a fondo debe marcar ~100 % de carga y
+     mrPowerRatio=0.8 en la muestra; trillando, mrPowerRatio no aparece (1) y la carga es la de siempre. El zip de mods ya lo
+     lleva (rehecho el 2026-12-03).
 
 PENDIENTE (sin juego):
 5.[HECHO 2026-11-07] MODO COSECHADORA: deposito propio separado (tank*, N19), isThreshing, HarvestTracker (caudal t/h, ha/h, t/ha, L/ha, L/t, tiempo hasta llenar, % tiempo trillando, sesion)
@@ -71,8 +74,8 @@ PENDIENTE (sin juego):
    abono de sembradoras-abonadoras, precios, superficie del campo), SowingTracker (dosis real medida, semilla/abono para N ha y N min,
    si llega para acabar el campo, €/ha), historico load_sowing_stats/select_sowing_stats y panel "Siembra" en la GUI.
    Decision: la semilla de la sembradora SI cuenta como carga (cargo*) en transporte, a diferencia de la tolva de la cosechadora.
-16.Siguientes ideas (sin juego): modo pulverizador/abonadora (mismo esquema: producto L/ha y autonomia), test de pick_monitor,
-   y quitar el nombre legado HARVESTING (D8).
+16.Siguientes ideas (sin juego): modo pulverizador/abonadora (mismo esquema: producto L/ha y autonomia).
+   [HECHO 2026-12-03] test de pick_monitor (test_efficiency_gui.py) y HARVESTING quitado (D8); efficiency_core.py dividido en ec_*.py.
 15.Ideas descartadas/matizadas: en cosecha, minimizar L/ha ya equivale a minimizar L/t (con rendimiento constante), por eso best_bin sigue valiendo;
    avisar de que MR limita la velocidad (speedLimit 5-7 km/h con la MF 8570 yendo a 5) queda para despues del historico.
 

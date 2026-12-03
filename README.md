@@ -75,7 +75,7 @@ valor lo fuerza a mano y se guarda en `Data/efficiency_config.json`):
 - **Gasoil:** el precio que cobra el juego; si el mod no lo envía, el de tu última partida guardada
   (`economy.xml`) y, si no, 1,50 €/L.
 
-Los umbrales y las velocidades de referencia son orientativos: están en `Scripts/efficiency_core.py`.
+Los umbrales y las velocidades de referencia son orientativos: están en `Scripts/ec_base.py` (los reexporta `efficiency_core.py`).
 
 ---
 

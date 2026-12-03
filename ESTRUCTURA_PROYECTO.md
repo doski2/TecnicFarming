@@ -9,7 +9,13 @@ TecnicFarming/
 │   └── SHTelemetry_Extensions.lua  Posición, apero, ruedas (MR), campo, cargas, cosecha y siembra
 ├── Scripts/
 │   ├── efficiency_gui.py        GUI tkinter (una pantalla; se abre en el 2.º monitor)
-│   ├── efficiency_core.py       Cálculos: puntuación, velocidad, protección, historial, cosecha, siembra
+│   ├── efficiency_core.py       Fachada de los cálculos: reexporta los ec_*.py (se importa como ec)
+│   ├── ec_base.py               Perfiles, puntuaciones, patinaje, límites, pendiente, pedal, velocidad recomendada
+│   ├── ec_vivo.py               Protección, consejos, análisis en vivo y acumulador de la sesión
+│   ├── ec_historial.py          Historial grabado y cargador común de estadísticas
+│   ├── ec_config.py             Configuración, ancho, precio, partida y campo
+│   ├── ec_cosecha.py            Modo cosechadora e histórico de cosecha
+│   ├── ec_siembra.py            Modo siembra e histórico de siembra
 │   ├── telemetry_source.py      Servidor de la pipe, normalización, grabación y log de validación
 │   ├── mock_telemetry.py        Simulador del mod para probar sin juego
 │   └── test_*.py                Tests (unittest)
