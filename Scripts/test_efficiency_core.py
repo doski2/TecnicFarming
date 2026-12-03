@@ -270,6 +270,30 @@ class TestAdvice(unittest.TestCase):
         a = self.advise(speed=0.0, motorLoad=0)
         self.assertEqual(a[0]['severity'], 'ok')
 
+    def textos(self, **kw):
+        return ' | '.join(x['text'] for x in self.advise(**kw))
+
+    def test_marchas_solo_con_cambio_manual(self):
+        # Sobrecarga, ahogado y pasado de vueltas: con cambio manual se habla de marchas; sin él, no.
+        for tx in ('manual', 'automatic', 'cvt', 'hydrostatic'):
+            sobre = self.textos(transmissionType=tx, motorLoad=108)
+            ahogado = self.textos(transmissionType=tx, motorLoad=70, rpm=1100, mrMinEcoRpm=1300)
+            vueltas = self.textos(transmissionType=tx, motorLoad=70, rpm=2190, maxRpm=2200)
+            for t in (sobre, ahogado, vueltas):
+                (self.assertIn if tx == 'manual' else self.assertNotIn)('marcha', t.replace('caja suba de marcha', ''), (tx, t))
+        self.assertIn('menos del 90 %', self.textos(transmissionType='automatic', motorLoad=70, rpm=2190, maxRpm=2200))
+        self.assertIn('levanta un poco el pedal', self.textos(transmissionType='hydrostatic', motorLoad=70, rpm=2190, maxRpm=2200))
+
+    def test_bajada_sin_marchas(self):
+        self.assertIn('marcha corta', self.textos(transmissionType='manual', pitch=-6, totalMassT=12))
+        self.assertIn('Suelta el pedal', self.textos(transmissionType='hydrostatic', pitch=-6, totalMassT=12))
+
+    def test_sobran_vueltas_con_poca_carga(self):
+        kw = dict(motorLoad=40, rpm=2100, mrPowerBandMaxRpm=1900)
+        self.assertIn('sube de marcha', self.textos(transmissionType='manual', **kw))
+        self.assertIn('caja suba de marcha', self.textos(transmissionType='automatic', **kw))
+        self.assertNotIn('sobran vueltas', self.textos(transmissionType='cvt', **kw))
+
 
 class TestAnalyzeLive(unittest.TestCase):
     HIST = {'bins': [

@@ -193,15 +193,17 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 			SHTelemetry.Telemetry.isAutomatic = isAutomatic
 			SHTelemetry.Telemetry.prevGearName = prevGearName
 
-			-- Tipo de transmisión: "cvt" | "automatic" | "manual"
-			-- CVT con MoreRealistic: mrCvtRatioIncRate > 0 sólo en motores CVT hidrostáticos
+			-- Tipo de transmisión: "hydrostatic" | "cvt" | "automatic" | "manual", con el mismo criterio que
+			-- MR_WheelsUtil.lua: hidrostática si MR la marca (mrTransmission#isHydrostatic, p. ej. MF 8570);
+			-- CVT si el motor no tiene marchas; con marchas, automática o manual según el cambio.
+			-- (Antes se miraba mrCvtRatioIncRate > 0, que es un ritmo de cambio y casi siempre vale 0.)
 			local transType = "manual"
-			if isAutomatic then
+			if vehicle.mrTransmissionIsHydrostatic == true then
+				transType = "hydrostatic"
+			elseif engine ~= nil and engine.forwardGears == nil and engine.backwardGears == nil then
+				transType = "cvt"
+			elseif isAutomatic then
 				transType = "automatic"
-				if SHTelemetry.Telemetry.isMoreRealistic and engine ~= nil
-					and engine.mrCvtRatioIncRate ~= nil and engine.mrCvtRatioIncRate > 0 then
-					transType = "cvt"
-				end
 			end
 			SHTelemetry.Telemetry.transmissionType = transType
 			SHTelemetry.Telemetry.nextGearName = nextGearName

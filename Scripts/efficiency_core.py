@@ -565,11 +565,16 @@ def build_advice(d, prof, rec, checks, limit=6):
 
     if speed >= MIN_WORK_SPEED:
         transport = rec.get('mode') == 'transport'
+        # Solo con cambio manual se puede elegir marcha. La automática de MR sube antes con el pedal medio
+        # por debajo del 90 % (MR_VehicleMotor.lua, mrGearboxAvgAbsAccPedal); en CVT e hidrostática no hay marchas.
+        tx = (d.get('transmissionType') or 'manual').lower()
+        manual = tx == 'manual'
         if speed > speed_cap(d, prof, slip):
             out.append(('crit', 'Pasas del límite %s (%.0f km/h): baja a %.1f km/h.'
                         % ('del vehículo o remolque' if transport else 'de la herramienta', prof['max'], rec['speed'])))
         if load > LOAD_CRIT:
-            out.append(('crit', 'Motor sobrecargado (%.0f %%): baja a %.1f km/h o cambia a una marcha más corta.' % (load, rec['speed'])))
+            out.append(('crit', 'Motor sobrecargado (%.0f %%): baja a %.1f km/h%s.'
+                        % (load, rec['speed'], ' o cambia a una marcha más corta' if manual else '')))
         elif load > LOAD_WARN:
             out.append(('warn', 'Carga muy alta (%.0f %%): reduce a %.1f km/h para no forzar el motor.' % (load, rec['speed'])))
         if slip > SLIP_CRIT:
@@ -589,23 +594,32 @@ def build_advice(d, prof, rec, checks, limit=6):
                         % (pitch, mass, kw, share * 100, flat)))
         elif pitch <= -CLIMB_DEG:
             out.append(('warn' if pitch <= -8.0 else 'info',
-                        'Bajada de %.0f° con %.1f t: no aceleres, la inercia crece con el peso. Usa marcha corta y freno motor.'
-                        % (-pitch, mass)))
+                        'Bajada de %.0f° con %.1f t: no aceleres, la inercia crece con el peso. %s'
+                        % (-pitch, mass, 'Usa marcha corta y freno motor.' if manual
+                           else 'Suelta el pedal y deja que frene el motor.')))
         if rec.get('rec_pedal') is not None and rec.get('pedal') is not None and abs(rec['rec_pedal'] - rec['pedal']) >= 3.0:
             out.append(('info', 'Pedal: ajusta de %.0f %% a ~%.0f %% para ir a %.1f km/h.'
                         % (rec['pedal'], rec['rec_pedal'], rec['speed'])))
         if by_id.get('rpm', {}).get('status') == 'warn':
             if _num(d.get('mrMinEcoRpm')) > 0 and rpm < _num(d.get('mrMinEcoRpm')):
-                out.append(('warn', 'Motor ahogado (%.0f RPM): baja una marcha o reduce velocidad.' % rpm))
-            else:
+                out.append(('warn', 'Motor ahogado (%.0f RPM): %s.' % (rpm, 'baja una marcha o reduce velocidad' if manual
+                                                                         else 'reduce velocidad')))
+            elif manual:
                 out.append(('warn', 'Motor al límite de vueltas: sube de marcha y baja RPM.'))
+            elif tx == 'automatic':
+                out.append(('warn', 'Motor al límite de vueltas: levanta un poco el pedal (menos del 90 %) para que la caja suba de marcha.'))
+            else:
+                out.append(('warn', 'Motor al límite de vueltas: levanta un poco el pedal.'))
         if load and load < LOAD_OPT_LO and speed < prof['idealHi'] and slip <= SLIP_WARN and not out:
             out.append(('info', 'Carga baja (%.0f %%): puedes subir a %.1f km/h y %s.'
                         % (load, rec['speed'], 'gastar menos por kilómetro' if transport else 'acabar antes gastando menos por hectárea')))
         if load and load < 50:
             band_max = _num(d.get('mrPowerBandMaxRpm'))
-            if band_max > 0 and rpm > band_max:
+            if band_max > 0 and rpm > band_max and manual:
                 out.append(('info', 'Con tan poca carga sobran vueltas: sube de marcha y baja RPM para ahorrar combustible.'))
+            elif band_max > 0 and rpm > band_max and tx == 'automatic':
+                out.append(('info', 'Con tan poca carga sobran vueltas: levanta un poco el pedal para que la caja suba de marcha '
+                                    'y ahorres combustible.'))
         if speed < prof['min'] and not transport:
             out.append(('info', 'Velocidad por debajo de %.0f km/h: la herramienta rinde poco a este paso.' % prof['min']))
         if transport:

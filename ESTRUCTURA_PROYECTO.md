@@ -21,7 +21,8 @@ TecnicFarming/
 ├── start_eficiencia.bat         Abre la GUI
 ├── start_with_mock.bat          GUI + simulador
 ├── run_tests.bat                Tests
-└── install.bat                  Comprueba Python y tkinter
+├── install.bat                  Comprueba Python y tkinter
+└── MANTENIMIENTO.md             Qué revisar cada día de la semana y registro de revisiones
 ```
 
 ## Flujo de datos
@@ -60,3 +61,4 @@ Campos: [GUIA_DATOS_TELEMETRIA.md](./Docs/GUIA_DATOS_TELEMETRIA.md).
 
 Índice: [Docs/README.md](./Docs/README.md). Pendientes y mejoras:
 [Docs/Development/ANALISIS_Y_MEJORAS.md](./Docs/Development/ANALISIS_Y_MEJORAS.md).
+Revisión semanal (un tema por día) y registro: [MANTENIMIENTO.md](./MANTENIMIENTO.md).

@@ -70,7 +70,7 @@ velocidad
 | `accelerator`      | % (0-100) | `24.9`     | Posición del pedal de acelerador. En cosechadoras controla la velocidad de avance mientras el motor corre a RPM constante. |
 | `fuelUsage`        | L/h       | `34.0`     | Consumo instantáneo. Con MR activo usa el valor suavizado (filtro 0,99/0,01).                                              |
 | `gear`             | string    | `"D"`      | Marcha activa: nombre de la marcha actual según el vehículo.                                                               |
-| `transmissionType` | string    | `"manual"` | Tipo de transmisión detectada: `manual`, `automatic` o `cvt`.                                                              |
+| `transmissionType` | string    | `"manual"` | Tipo de transmisión: `hydrostatic` (MR), `cvt`, `automatic` o `manual` (desde el 3/12/2026).                                                              |
 
 #### Cómo interpretar `motorLoad`
 
@@ -172,7 +172,7 @@ pendiente y la dinámica del terreno, **no** una variación de masa real del veh
 | frontAxleRatio 0.88 → 0.69 | Decrece al nivelarse el terreno | ✅          | En cuesta abajo el peso se transfiere al eje delantero (frontAxleRatio sube). Al nivelarse el campo, el reparto se equilibra y el ratio baja. Indicador fiable de distribución de CG.                                             |
 | Slip 0-4.5%                | Picos puntuales                 | ✅          | Terreno de campo (FIELD). El pico de 4.5% en ts=1775928451 es momentáneo (RL=0.5, RR=4.5) — bache o zona blanda.                                                                                                                  |
 | Pitch -1.9° a -7.7°        | Negativo = cuesta abajo         | ✅          | El campo 13 tiene una pendiente pronunciada. El motor trabaja más cuando el pitch es más negativo (pendiente aumenta resistencia al cabezal).                                                                                     |
-| transmissionType "manual"  | —                               | ✅          | El MF 8570 en MR está configurado como transmisión directa powershift (isAutomatic=false en FS25). No es CVT hidrostática.                                                                                                        |
+| transmissionType "manual"  | —                               | ✅          | Corregido el 3/12/2026: el MF 8570 es hidrostático en MR (`mrTransmission isHydrostatic`); el Lua lo manda como `hydrostatic`.                                                                                                        |
 
 ---
 

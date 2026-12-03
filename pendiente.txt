@@ -43,7 +43,8 @@ PROXIMA SESION DE JUEGO (jugar normal y pasar el log; revisar Data/logs/validaci
   l) NUEVO 2026-11-07 (cosechadora): las sesiones nuevas guardan tankMassT y workWidth; con ellas se calcula el rendimiento historico (t/ha) y L/t.
      Cosecha un rato (mismo cultivo y campo que otras veces) y comprueba en la GUI: casilla Rendimiento "X · hist. Y" (sale cuando haya >= 0,3 ha con grano en el historico NUEVO; las sesiones viejas sin tankMassT no cuentan), aviso "¡Descarga ya!" al 95 % de la tolva y el % de tiempo trillando en la sesion.
   i) opcional (N17): con la cosechadora casi parada hubo 3 cambios "grabando" en 2 s; valorar un tiempo minimo entre cambios
-  m) NUEVO 2026-11-20: ANTES DE JUGAR copia otra vez SHTelemetry al zip de mods (el Lua ha cambiado: siembra y sin vehicleComponents).
+  m) [HECHO 2026-12-03] zip de mods rehecho desde el repo (siembra, sin vehicleComponents y transmision). El anterior esta en
+     Documents/My Games/FarmingSimulator2025/SHTelemetry_respaldo_2026-11-07.zip (fuera de mods para que FS25 no lo cargue).
   n) NUEVO 2026-11-20 (siembra): engancha una sembradora y siembra un rato. En el log (linea MUESTRA) debe salir
      "semilla=WHEAT 1234L/3000L (41%) nominal=...L/ha precio=... campo=...ha" y, con sembradora-abonadora, "abono=...".
      En la GUI: el panel de la derecha pasa a "Siembra"; la dosis pasa de "midiendo..." a un numero tras ~0,02 ha (unos 500 m2)
@@ -52,6 +53,8 @@ PROXIMA SESION DE JUEGO (jugar normal y pasar el log; revisar Data/logs/validaci
      y que el historico de siembra ("hist.") aparece al sembrar >= 0,3 ha del mismo cultivo con la misma sembradora.
   o) NUEVO 2026-11-20: la GUI debe abrirse maximizada en la 2.a pantalla (si no, start_eficiencia.bat --monitor 1 / 2).
   p) NUEVO 2026-11-20: rendimiento del juego sin vehicleComponents (deberia ir igual o mejor; N4).
+  q) NUEVO 2026-12-03 (transmision): en el log, la MF 8570 debe salir transmissionType=hydrostatic (antes "automatic") y un tractor
+     CVT (Fendt Vario, Claas Axion...) cvt todo el rato, no a ratos. En la GUI, sin marchas no debe aconsejar "sube/baja de marcha".
 
 PENDIENTE (sin juego):
 5.[HECHO 2026-11-07] MODO COSECHADORA: deposito propio separado (tank*, N19), isThreshing, HarvestTracker (caudal t/h, ha/h, t/ha, L/ha, L/t, tiempo hasta llenar, % tiempo trillando, sesion)
