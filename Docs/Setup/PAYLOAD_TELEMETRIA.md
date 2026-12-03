@@ -27,7 +27,8 @@ precio, carga, tolva, sembradora…) están en [GUIA_DATOS_TELEMETRIA.md](../GUI
 | Campo                   | Tipo    | Descripción                                                            |
 | ----------------------- | ------- | ---------------------------------------------------------------------- |
 | `rpm`                   | number  | RPM del motor                                                          |
-| `motorLoad`             | number  | Carga motor 0–125 % (potencia / potencia pico con MR)                  |
+| `motorLoad`             | number  | Carga motor 0–125 % (con MR: potencia / potencia disponible, ver `mrPowerRatio`) |
+| `mrPowerRatio`          | number  | Parte de la potencia pico que deja MR (1; 0,8 en la MF 8570 sin trillar) |
 | `torqueNm`              | number  | Par motor (Nm)                                                         |
 | `fuelUsage`             | number  | Consumo L/h (con MR, el suavizado `mrLastFuelUsageS`)                  |
 | `fuelLevel`             | number  | Litros en el depósito                                                  |

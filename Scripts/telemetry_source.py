@@ -37,7 +37,7 @@ TRANSPORT_STOP_SPEED = 2.0    # ya grabando transporte: solo se corta por debajo
 
 # Campos que dependen de estar dentro del vehículo (se limpian al bajarse)
 _VEHICLE_FIELDS = {'rpm': 0, 'speed': 0, 'torqueNm': 0, 'powerKW': 0, 'motorLoad': 0, 'accelerator': 0,
-                   'fuelUsage': 0, 'isMotorStarted': False, 'implementLowered': False, 'implementWorking': False}
+                   'fuelUsage': 0, 'mrPowerRatio': 1, 'isMotorStarted': False, 'implementLowered': False, 'implementWorking': False}
 
 
 def resolve_pipe_name(raw=None):
@@ -313,6 +313,8 @@ class SessionRecorder:
             'cargoPct': round(_num(d.get('cargoPct')), 1),         # % de la capacidad de carga
             'speedLimit': round(_num(d.get('speedLimit')), 1),     # límite efectivo del juego (0 = sin límite)
         }
+        if 0 < _num(d.get('mrPowerRatio'), 1.0) < 1:              # MR recorta la potencia (máquina sin encender): motorLoad ya va sobre la disponible
+            sample['mrPowerRatio'] = round(_num(d.get('mrPowerRatio')), 2)
         if _num(d.get('tankCapacityL')) > 0:                       # cosechadora: rendimiento (t/ha) y L/t del histórico
             sample['tankMassT'] = round(_num(d.get('tankMassT')), 3)
             sample['workWidth'] = round(_num(d.get('workWidth')), 1)

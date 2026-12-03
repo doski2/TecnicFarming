@@ -240,6 +240,7 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 
 				-- Capturar motor load (carga del motor) avanzada
 				local mLoad = 0
+				SHTelemetry.Telemetry.mrPowerRatio = 1
 			if SHTelemetry.Telemetry.isMoreRealistic and engine.motorAppliedTorque ~= nil and engine.peakMotorPower ~= nil then
 					-- Fórmula de MoreRealistic: (Torque * RPM / 9.55) / PotenciaMáxima
 					-- En REVERSA: motorAppliedTorque negativo = esfuerzo real hacia atrás → usar abs
@@ -254,7 +255,16 @@ function SHTelemetry:buildTelemetry(telemetryDt)
 						effectiveTorque = math.max(0, rawTorque) -- adelante: torque negativo = freno motor = 0% carga
 					end
 					local curPower = effectiveTorque * (curRpm * math.pi / 30)
-					mLoad = curPower / engine.peakMotorPower
+					-- MR recorta el par a powerRatio (p. ej. 0,8 en la MF 8570) mientras la máquina NO está
+					-- encendida (MR_Motorized.lua: mrTransmissionPowerRatio < 1 y mrLastTurnedOnState == false).
+					-- La carga se mide sobre la potencia disponible: si no, en transporte nunca pasaría del 80 %.
+					local powerRatio = 1
+					local pr = vehicle.mrTransmissionPowerRatio
+					if type(pr) == "number" and pr > 0 and pr < 1 and vehicle.mrLastTurnedOnState == false then
+						powerRatio = pr
+					end
+					SHTelemetry.Telemetry.mrPowerRatio = powerRatio
+					mLoad = curPower / (engine.peakMotorPower * powerRatio)
 				else
 					-- Fallback estándar FS25: spec_motorized.actualLoadPercentage (0-1)
 					-- En reversa puede ser negativo (tracción inversa) → abs correcto

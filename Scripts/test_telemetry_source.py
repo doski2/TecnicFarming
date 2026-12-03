@@ -234,6 +234,11 @@ class TestRecorder(unittest.TestCase):
         self.rec.kind = None                                                        # reconexión: vuelve al umbral de inicio
         self.assertIsNone(ts.SessionRecorder.record_kind(raw(speed=0.3), self.rec.kind))
 
+    def test_muestra_guarda_mr_power_ratio_solo_si_recorta(self):
+        self.assertEqual(ts.SessionRecorder.build_sample(raw(mrPowerRatio=0.8), 0, 1000.0, 'transport')['mrPowerRatio'], 0.8)
+        for v in (1, None):
+            self.assertNotIn('mrPowerRatio', ts.SessionRecorder.build_sample(raw(mrPowerRatio=v), 0, 1000.0, 'transport'))
+
     def test_muestra_de_cosechadora_guarda_deposito_y_ancho(self):
         s = ts.SessionRecorder.build_sample(raw(tankCapacityL=4700.0, tankMassT=1.6789, workWidth=6.04), 15, 1000.0)
         self.assertEqual((s['tankMassT'], s['workWidth']), (1.679, 6.0))
