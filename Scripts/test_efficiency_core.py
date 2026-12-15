@@ -887,6 +887,10 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(g13['lastDate'], '2026-10-30')
         self.assertAlmostEqual(g13['hours'], 0.02, places=2)
 
+    def test_campos_de_tres_cifras(self):
+        self.write('campo_100', '2026-12-15_x.jsonl', [_sample(4.0, 70, 33, campo=100)] * 5)      # N23
+        self.assertEqual([g['campo'] for g in ec.load_history(self.tmp)], [100])
+
     def test_sin_campo_es_none_y_se_ignoran_lineas_rotas_y_carpetas_ajenas(self):
         self.write('sin_campo', '2026-10-30_x.jsonl', [_sample(4, 70, 30, campo=None)] * 5, raw_tail='{"speed": 3,')
         self.write('otra_cosa', 'a.jsonl', [_sample(4, 70, 30)] * 5)

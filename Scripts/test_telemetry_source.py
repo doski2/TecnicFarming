@@ -101,6 +101,9 @@ class TestNormalizer(unittest.TestCase):
         p = ts.Normalizer().feed(raw(vehicleDamageAmount=0.25, vehicleWearAmount=1.7))
         self.assertEqual(p['tractorDamage'], 25.0)
         self.assertEqual(p['vehicleWearAmount'], 1.0)
+        p = ts.Normalizer().feed(raw(vehicleDamageAmount=1))          # N24: 1 = roto, no 1 %
+        self.assertEqual(p['tractorDamage'], 100.0)
+        self.assertTrue(p['isVehicleBroken'])
         p = ts.Normalizer().feed(raw(vehicleDamageAmount=100))
         self.assertTrue(p['isVehicleBroken'])
 

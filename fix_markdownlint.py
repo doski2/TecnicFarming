@@ -60,6 +60,8 @@ MD037_EMPHASIS_DBL = re.compile(r"(?<!\*)\*\*([^*\n]+?)\*\*(?!\*)")
 MD037_EMPHASIS_UNDER = re.compile(r"(?<!_)_([^_\n]+?)_(?!_)")
 MD037_EMPHASIS_DUNDER = re.compile(r"(?<!_)__([^_\n]+?)__(?!_)")
 FENCE = re.compile(r"^```(\w*)$")
+CODE_FENCE_OPEN = re.compile(r"^([\s>]*)(`{3,}(?=[^`]*$)|~{3,})(.*)$")
+CODE_MARKER = re.compile(r"[ \t]*```text\n\x00(\d+)\x00\n[ \t]*```|\x00(\d+)\x00")
 DELIMITER_CELL = re.compile(r"^:?-{1,}:?$")
 TRAILING_PUNCT = re.compile(r"[:.,;!?]+$")
 LIST_ITEM = re.compile(r"^(\s*)([-*+]|\d+\.)\s")
@@ -580,48 +582,50 @@ def fix_bare_urls(text: str) -> tuple[str, int]:
     return "\n".join(out), fixes
 
 
-def fix_fenced_code_language_v2(text: str) -> tuple[str, int]:
-    """Abre bloques sin idioma; no toca cierres ```."""
+def shield_code_blocks(text: str) -> tuple[str, list[list[str]], int]:
+    """
+    Aparta los bloques de código para que ninguna regla toque su contenido (N21).
+
+    Cada bloque queda como valla + marcador + valla (o solo el marcador si va dentro de una cita o
+    sin cerrar) y `unshield_code_blocks` lo devuelve tal cual. Lo único que cambia es la apertura
+    sin idioma (MD040). Reconoce ``` y ~~~ de cualquier longitud, con cualquier texto de idioma.
+    """
     lines = text.splitlines()
     out: list[str] = []
-    i = 0
+    blocks: list[list[str]] = []
     fixes = 0
+    i = 0
     while i < len(lines):
-        stripped = lines[i].strip()
-        match = FENCE.match(stripped)
+        match = CODE_FENCE_OPEN.match(lines[i])
         if not match:
             out.append(lines[i])
             i += 1
             continue
-        lang = match.group(1)
-        if lang:
-            out.append(lines[i])
-            i += 1
-            block: list[str] = []
-            while i < len(lines):
-                close = FENCE.match(lines[i].strip())
-                if close:
-                    out.append(lines[i])
-                    i += 1
-                    break
-                block.append(lines[i])
-                i += 1
-            continue
-        block = []
-        i += 1
-        while i < len(lines):
-            close = FENCE.match(lines[i].strip())
-            if close:
-                break
-            block.append(lines[i])
-            i += 1
-        out.append(f"```{infer_fence_language(block)}")
-        out.extend(block)
-        fixes += 1
-        if i < len(lines):
-            out.append(lines[i])
-            i += 1
-    return "\n".join(out), fixes
+        prefix, fence, info = match.groups()
+        close = re.compile(r"^[\s>]*" + re.escape(fence[0]) + "{%d,}\\s*$" % len(fence))
+        end = i + 1
+        while end < len(lines) and not close.match(lines[end]):
+            end += 1
+        block = lines[i : end + 1]
+        if not info.strip():
+            block[0] = f"{prefix}{fence}{infer_fence_language(block[1:])}"
+            fixes += 1
+        marker = f"\x00{len(blocks)}\x00"
+        blocks.append(block)
+        if ">" in prefix or end >= len(lines):
+            out.append(marker)
+        else:
+            out.extend([f"{prefix}```text", marker, f"{prefix}```"])
+        i = end + 1
+    return "\n".join(out), blocks, fixes
+
+
+def unshield_code_blocks(text: str, blocks: list[list[str]]) -> str:
+    """Devuelve a su sitio los bloques apartados por `shield_code_blocks`."""
+    def restore(match: re.Match[str]) -> str:
+        return "\n".join(blocks[int(match.group(1) or match.group(2))])
+
+    return CODE_MARKER.sub(restore, text)
 
 
 def last_heading_level(lines: list[str], before: int) -> int:
@@ -973,6 +977,8 @@ def fix_markdown(text: str) -> tuple[str, dict[str, int]]:
     stats: dict[str, int] = {}
     md004 = load_md004_config()
     md060 = load_md060_config()
+    text, blocks, n = shield_code_blocks(text)
+    stats["MD040"] = n
     text, n = fix_trailing_spaces(text)
     stats["MD009"] = n
     text, n = fix_unordered_list_style(text, md004)
@@ -987,14 +993,13 @@ def fix_markdown(text: str) -> tuple[str, dict[str, int]]:
     stats["MD036"] = n
     text, n = fix_emphasis_spaces(text)
     stats["MD037"] = n
-    text, n = fix_fenced_code_language_v2(text)
-    stats["MD040"] = n
     text, n = fix_tables(text, md060)
     stats["MD060"] = n
     text, n = fix_blanks_around_blocks(text)
     stats["MD022/031/032/058"] = n
     text, n = fix_multiple_blanks(text)
     stats["MD012"] = n
+    text = unshield_code_blocks(text, blocks)
     text, n = fix_trailing_newline(text)
     stats["MD047"] = n
     return text, stats

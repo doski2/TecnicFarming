@@ -13,7 +13,7 @@ from ec_base import LOAD_CRIT, SLIP_WARN, _num, cargo_state, sample_slip
 # ── Historial grabado (Data/sessions/<campo_N|sin_campo>/*.jsonl) ────────────
 
 BIN_KMH = 1.0
-_SESSION_DIR_RE = re.compile(r'^(campo_\d{1,2}|sin_campo)$')
+_SESSION_DIR_RE = re.compile(r'^(campo_\d+|sin_campo)$')
 _file_cache = {}   # ruta → (mtime, size, grupos)
 
 

@@ -103,7 +103,7 @@ class Normalizer:
             s['workType'] = obj['workType'] or 'TRANSPORT'
         if 'vehicleDamageAmount' in obj:
             v = _num(obj['vehicleDamageAmount'])
-            s['tractorDamage'] = min(100.0, v * 100.0 if 0 < v < 1 else v)
+            s['tractorDamage'] = min(100.0, v * 100.0 if 0 < v <= 1 else v)     # el mod manda 0-1; 1 = roto (N24)
         if 'vehicleWearAmount' in obj:
             s['vehicleWearAmount'] = max(0.0, min(1.0, _num(obj['vehicleWearAmount'])))
         if 'isVehicleBroken' in obj:

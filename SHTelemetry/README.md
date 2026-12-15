@@ -35,6 +35,11 @@ retiró el 2026-11-20.
 ## 📁 Estructura de archivos
 
 ```text
+SHTelemetry/
+├── modDesc.xml                    ← Manifiesto del mod
+├── SHTelemetry.lua                ← Lógica principal (Lua)
+├── SHTelemetry_Extensions.lua     ← Capturas extendidas (v2.2+)
+└── simhub.dds                     ← Icono del mod
 ```
 
 ## 🚀 Instalación
@@ -42,6 +47,8 @@ retiró el 2026-11-20.
 1. **Descarga el mod**
 
    ```text
+   Comprimir el contenido de SHTelemetry/ como SHTelemetry.zip (modDesc.xml en la raíz del zip) y copiarlo en:
+   C:\Users\[Usuario]\Documents\My Games\FarmingSimulator2025\mods\
    ```
 
 2. **Inicia Farming Simulator 2025**
@@ -61,11 +68,18 @@ retiró el 2026-11-20.
 ### Flujo de datos
 
 ```text
+Juego (FS25)
+    ↓ (Lua: SHTelemetry.lua + SHTelemetry_Extensions.lua)
+Named Pipe: \\.\pipe\SHTelemetry
+    ↓ (JSON línea por línea)
+GUI de escritorio (telemetry_source.py)
+    ↓
+Pantalla de eficiencia en vivo + grabación JSONL en Data/sessions
 ```
 
 ### Ciclo de captura
 
-1. **Cada 10ms** el mod captura datos del vehículo
+1. **Cada 33 ms** (~30 Hz) el mod captura datos del vehículo
 2. **Serializa** a JSON
 3. **Envía** a Named Pipe
 4. **La GUI lee** la línea y la normaliza
@@ -76,12 +90,24 @@ retiró el 2026-11-20.
 ### archivo: `modDesc.xml`
 
 ```xml
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<modDesc descVersion="92">
+    <author>wotever</author>
+    <version>1.0.0.0</version>
+    <title>
+        <en>SimHub Telemetry Interface</en>
+    </title>
+    <extraSourceFiles>
+        <sourceFile filename="SHTelemetry.lua"/>
+        <sourceFile filename="SHTelemetry_Extensions.lua"/>
+    </extraSourceFiles>
+</modDesc>
 ```
 
 **Variables importantes:**
 
-- `pipeName`: `\\.\pipe\SHTelemetry` (configurable)
-- `updateFrequency`: ~100ms entre envíos
+- `pipeName` (en `SHTelemetry.lua`): `\\.\pipe\SHTelemetry`
+- Frecuencia de envío: cada 33 ms (`UpdateDt >= 33`, en `SHTelemetry.lua`)
 
 ## 📖 Desarrollo
 
@@ -90,11 +116,20 @@ retiró el 2026-11-20.
 **Paso 1:** Edita `SHTelemetry_Extensions.lua`
 
 ```lua
+function SHTelemetry:captureMyModData(vehicle, telemetry)
+    if vehicle.spec_mymod ~= nil then
+        local spec = vehicle.spec_mymod
+        telemetry.mymod_customValue = spec.customValue
+    end
+end
 ```
 
 **Paso 2:** Llámalo en `captureExtendedData()`
 
 ```lua
+pcall(function()
+    SHTelemetry:captureMyModData(vehicle, telemetry)
+end)
 ```
 
 **Paso 3:** Reinicia el juego
@@ -115,6 +150,13 @@ mod y envía telemetría falsa (escenarios `ciclo`, `siembra`, `trabajo`, `cosec
 Abre la consola del juego (F10) y ejecuta:
 
 ```lua
+-- Ver especializaciones y campos de MoreRealistic (mr*) del vehículo actual
+local vehicle = g_localPlayer:getCurrentVehicle()
+for name, value in pairs(vehicle) do
+    if string.match(tostring(name), "^spec_") or string.match(tostring(name), "^mr%u") then
+        print(tostring(name) .. " = " .. tostring(value))
+    end
+end
 ```
 
 ## 📚 Documentación

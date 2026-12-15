@@ -22,11 +22,12 @@ Requisito: Python 3.10+.
 
 | #   | Suite        | Comando                                   | Tests | Qué valida                                                                                                                                                            |
 | --- | ------------ | ----------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Eficiencia   | `python Scripts/test_efficiency_core.py`  | 152   | Los `ec_*.py`, a través de `efficiency_core.py`: puntuaciones, velocidad y pedal, pendiente y peso, reglas de MR, transporte, historial, partida guardada, cosecha, siembra, patinaje único (D5) |
+| 1   | Eficiencia   | `python Scripts/test_efficiency_core.py`  | 153   | Los `ec_*.py`, a través de `efficiency_core.py`: puntuaciones, velocidad y pedal, pendiente y peso, reglas de MR, transporte, historial, partida guardada, cosecha, siembra, patinaje único (D5) |
 | 2   | Fuente local | `python Scripts/test_telemetry_source.py` | 47    | `telemetry_source.py`: servidor de la Named Pipe (cliente real), normalización sin alias (D7), grabador JSONL y log de validación                                     |
 | 3   | GUI          | `python Scripts/test_efficiency_gui.py`   | 6     | `pick_monitor`: en qué monitor se abre la ventana (sin abrirla) |
+| 4   | Corrector de Markdown | `python Scripts/test_fix_markdownlint.py` | 5 | `fix_markdownlint.py` no toca los bloques de código (N21) |
 
-Total: **205 tests** (2026-12-08). Cada comando se puede ejecutar por separado.
+Total: **211 tests** (2026-12-15). Cada comando se puede ejecutar por separado.
 
 Los tests usan carpetas temporales y no tocan `Data/sessions` ni `Data/efficiency_config.json`.
 

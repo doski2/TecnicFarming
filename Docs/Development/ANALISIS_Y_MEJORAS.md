@@ -15,10 +15,7 @@ el código o con pruebas · **[a verificar]** = hace falta FS25.
 
 | ID   | Sev. | Estado        | Dónde | Problema y arreglo |
 | ---- | ---- | ------------- | ----- | ------------------ |
-| N21  | 🔴   | [confirmado]  | `fix_markdownlint.py` | **Borra el contenido de los bloques de código** de los `.md`. Así se perdieron los de `Docs/` el 2026-08-02 (`4d6728d`); los de `SHTelemetry/README.md`, vaciados el 2026-11-04 (`8275258`), siguen vacíos. No usarlo hasta arreglarlo o retirarlo. |
 | N3   | 🟠   | [a verificar] | `captureWheelData` (Lua) | La posición de la rueda se asume por índice (1-4 = FL, FR, RL, RR). Con ruedas gemelas, 6 o más ruedas u otro orden, falla el patinaje por rueda y la carga por eje. **Arreglo:** usar la coordenada local del nodo de la rueda respecto a `rootNode`. |
-| N23  | 🟡   | [confirmado]  | `ec_historial.py` (`_SESSION_DIR_RE`) | Solo reconoce `campo_1` a `campo_99`: las sesiones de un campo 100 o superior se graban, pero `load_history` no las lee. |
-| N24  | 🟡   | [confirmado]  | `Normalizer.feed` | Con daño exactamente 1 (máquina rota), `tractorDamage` queda en 1 % en vez de 100 %, porque la conversión solo se aplica si el valor es menor que 1. |
 | N4   | 🟡   | [mitigado]    | `SHTelemetry.lua` (pipe) | La escritura es síncrona y podría bloquear el juego si nadie lee. La GUI lee en un hilo propio y `vehicleComponents` se quitó; falta medirlo en el juego. |
 | N20  | 🟡   | [a verificar] | `fuelPricePerLiter` | Llega 2,70 y el precio base es 1,50. El cociente es 1,8, quizá el multiplicador de la dificultad económica. El juego cobra con esa misma función (`getPricePerLiter`) en `FillTrigger.lua`, así que 2,70 puede ser correcto; contrastarlo al repostar. |
 | B12m | 🟡   | [confirmado]  | `modDesc.xml` | `version` sigue en `1.0.0.0` (`pluginVersion` es 2.2). El icono `simhub.dds` está en el equipo, pero git ignora `*.dds`: un clon no lo tendría. |
@@ -45,7 +42,7 @@ el código o con pruebas · **[a verificar]** = hace falta FS25.
 | --- | --------- | --------- |
 | D1  | Cálculo de velocidad, marcha atrás y acelerador: dos bloques en `SHTelemetry.lua` | Extraer `computeSpeed(vehicle)` y `computeAccelerator(...)` |
 | D2  | `captureImplData` y el bloque `attachedCutters` de `SHTelemetry_Extensions.lua` | Reutilizar `captureImplData(cutter)` |
-| D12 | Documentación solapada | `Docs/` revisado el 2026-12-08. Falta `SHTelemetry/README.md` (bloques vacíos por N21, «cada 10 ms», etc.) |
+| D12 | Documentación solapada | `Docs/` revisado el 2026-12-08. Falta `SHTelemetry/README.md` (bloques de código recuperados el 2026-12-15; revisar el resto) |
 
 ## 3. Código muerto / residuos
 
@@ -55,7 +52,8 @@ el código o con pruebas · **[a verificar]** = hace falta FS25.
 
 ## 4. Higiene del repositorio
 
-- `fix_markdownlint.py` (1.079 líneas, en la raíz): ver N21.
+- `fix_markdownlint.py` (más de 1.000 líneas, en la raíz) ya no toca el código (N21), pero sí la sangría de
+  los párrafos de las listas y las celdas de tabla con `\|`: mirar el `git diff` después de usarlo.
 - `Data/efficiency_config.json` es configuración local y está versionado (ver §10).
 - Falta `LICENSE` (el README dice MIT).
 - La carpeta local `Dashboard/` (ignorada por git) se puede borrar.
@@ -165,18 +163,18 @@ Las sembradoras fijan
 
 | Orden | Contenido                                               | Esfuerzo                 |
 | ----- | ------------------------------------------------------- | ------------------------ |
-| 1     | N21 (no necesita el juego)                              | muy bajo                 |
-| 2     | Comprobar en FS25 la tabla de §1 y fusionar la rama      | bajo (jugar y comprobar) |
-| 3     | N23, N24, §4 y D12                                      | bajo                     |
-| 4     | N3 (con FS25)                                           | medio                    |
-| 5     | D1, D2, §7.3-§7.5                                       | medio                    |
-| 6     | §7.1, §7.2, §7.6, §7.7 y §9                             | alto                     |
+| 1     | Comprobar en FS25 la tabla de §1 y fusionar la rama      | bajo (jugar y comprobar) |
+| 2     | §4 y D12                                                | bajo                     |
+| 3     | N3 (con FS25)                                           | medio                    |
+| 4     | D1, D2, §7.3-§7.5                                       | medio                    |
+| 5     | §7.1, §7.2, §7.6, §7.7 y §9                             | alto                     |
 
 ## Historial resumido
 
 ### Cambios del 2026-12-15
 
-N22 cerrado (`run_tests.bat`). Revisado MoreRealistic 0.26.12.14, sin cambios en el código.
+N21 (`fix_markdownlint.py` aparta los bloques de código antes de corregir), N22 (`run_tests.bat`), N23
+(campos de 3 cifras en el historial) y N24 (daño 1 = 100 %) cerrados, con pruebas. Revisado MoreRealistic 0.26.12.14, sin cambios en el código.
 
 ### Cambios del 2026-12-03
 
