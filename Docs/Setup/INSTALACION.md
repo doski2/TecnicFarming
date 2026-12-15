@@ -8,7 +8,7 @@
   **MoreRealistic_FS25** (recomendado: varios cálculos de la GUI usan sus datos).
 
 No hay paquetes que instalar. El backend Node se retiró el 2026-11-20: si te queda la carpeta
-`Dashboard/` (con `node_modules` y `.env`), se puede borrar.
+`Dashboard/`, se puede borrar.
 
 ## Primer arranque
 
@@ -30,7 +30,8 @@ No hay paquetes que instalar. El backend Node se retiró el 2026-11-20: si te qu
   gasoil).
 
 Si el mod del juego es anterior a los campos nuevos, esas casillas aparecen como «sin detectar» (y
-no salen los paneles de cosecha o siembra): vuelve a copiar `SHTelemetry/` y reinicia el juego.
+no salen los paneles de cosecha o siembra): rehaz `SHTelemetry.zip` con el contenido actual de
+`SHTelemetry/`, cópialo a `mods` y reinicia el juego. El zip no se actualiza solo al cambiar el repo.
 
 ## Solución de problemas
 

@@ -5,7 +5,7 @@ la única implementación desde que se retiró el backend Node (2026-11-20, D13)
 
 El payload usa **los nombres del mod** (sin alias desde el 2026-11-20, D7): `rpm`, `fuelUsage`,
 `fuelLevel`, `gearName`… Ya no existen `engineSpeed`, `fuelUsagePerHour`, `fuelLiters`,
-`currentGear`, `motorTorque`, `powerHP` ni `isConnected`. Los campos de contexto (campo, ancho,
+`currentGear`, `motorTorque` ni `isConnected`. Todo lo demás que envía el mod pasa tal cual. Los campos de contexto (campo, ancho,
 precio, carga, tolva, sembradora…) están en [GUIA_DATOS_TELEMETRIA.md](../GUIA_DATOS_TELEMETRIA.md).
 
 ---
@@ -19,8 +19,8 @@ precio, carga, tolva, sembradora…) están en [GUIA_DATOS_TELEMETRIA.md](../GUI
 - **Bajarse del vehículo** (`isInVehicle: false`) pone a 0 RPM, velocidad, consumo, etc.
 - **Conversiones:** `vehicleDamageAmount` (0-1) → `tractorDamage` (%); `totalMassT` suavizada (EMA
   α = 0,04); `wheelTraction` siempre con 4 ruedas.
-- **Añade** `isRealData` (juego conectado), `timestamp` (ms), `isRecording` y `sessionSamples`
-  (estado del grabador).
+- **Añade** `isRealData` (juego conectado) y `timestamp` (ms). `isRecording` y `sessionSamples` (estado
+  del grabador) se ponen después, al entregar el payload a la GUI.
 
 ## Campos principales
 
@@ -36,6 +36,9 @@ precio, carga, tolva, sembradora…) están en [GUIA_DATOS_TELEMETRIA.md](../GUI
 | `hasFuel`               | boolean | `false` en vehículos sin diésel (no se avisa de combustible)           |
 | `motorTemperature`      | number  | °C                                                                     |
 | `gearName`              | string  | Marcha                                                                 |
+| `transmissionType`      | string  | `hydrostatic`, `cvt`, `automatic` o `manual`                           |
+| `powerKW`               | number  | Potencia real del motor (kW)                                           |
+| `totalMassT`            | number  | Masa del vehículo y sus aperos según el juego (t)                      |
 | `speed`                 | number  | km/h (negativa marcha atrás)                                           |
 | `accelerator`           | number  | Pedal 0–100 %                                                          |
 | `pitch` / `roll`        | number  | Inclinación (°); `pitch` > 0 = subiendo                                |
@@ -48,7 +51,7 @@ precio, carga, tolva, sembradora…) están en [GUIA_DATOS_TELEMETRIA.md](../GUI
 
 ### Patinaje (D5)
 
-Hay **una** definición, `efficiency_core.slip_percent(payload)`: `mrAvgDrivenWheelsSlip` × 100 si
+Hay **una** definición, `slip_percent(payload)` (en `ec_base.py`, a través de `efficiency_core`): `mrAvgDrivenWheelsSlip` × 100 si
 llega; si no, la media de `|longSlip|` de las ruedas traseras × 100, acotada a 0–100; y 0 por debajo
 de 1 km/h (N18). El grabador guarda ese mismo valor en el campo `slip` de cada muestra.
 
@@ -65,6 +68,10 @@ de 1 km/h (N18). El grabador guarda ese mismo valor en el campo `slip` de cada m
 | `longSlipSigned` | number? | Mismo slip con signo: + tracción, − bloqueo de freno (solo en vivo, no va al `.jsonl`) |
 | `latSlip`        | number? | Slip lateral                                                                           |
 | `groundType`     | string? | Tipo de suelo                                                                          |
+| `speedMs`        | number  | Velocidad de la rueda (m/s)                                                            |
+| `contact`        | boolean | Toca el suelo                                                                          |
+| `rrFx`           | number? | Resistencia a la rodadura (MR)                                                         |
+| `pressureFx`     | number? | Factor de presión del neumático (MR)                                                   |
 
 ---
 

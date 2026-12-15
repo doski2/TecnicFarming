@@ -24,6 +24,7 @@ correctamente puede **doblar tus ingresos** sin cambiar de maquinaria ni comprar
 
 ## Ciclo completo de un campo — orden óptimo
 
+```text
 COSECHA
   └─ TRITURADORA (si quedan rastrojos) ← ANTES de cultivar
        └─ ARADO (si toca: cultivos de raíz o crear campo)
@@ -36,6 +37,7 @@ COSECHA
                                           └─ QUITAR MALAS HIERBAS
                                                └─ 2ª FERTILIZACIÓN
                                                     └─ COSECHA
+```
 
 > Si usas **siembra directa** (Direct Sowing Machine), te saltas el paso de cultivar.
 > Si usas **arado** en lugar de cultivado, las malas hierbas no crecen en ese ciclo.
@@ -79,7 +81,7 @@ El arado es obligatorio en dos situaciones:
 2. **Para crear o ampliar campos:** los arados pueden trazar los límites de nuevos campos.
 
 **Bonus extra del arado:** las malas hierbas **no crecen** en el siguiente ciclo si usas un arado
-normal (los subsuéladores no dan este beneficio).
+normal (los subsoladores no dan este beneficio).
 
 ### Tipos de arado
 
@@ -87,7 +89,7 @@ normal (los subsuéladores no dan este beneficio).
 | --------------------------- | ---------- | ----------- | ------------------- | ----------- | --------------------------------------------- |
 | **Arado regular (Plow)**    | ~12 km/h   | Pequeñas    | ✅ Sí               | ✅ Sí       | Más lento, alta potencia                      |
 | **Espadador (Spader)**      | 5–8 km/h   | Pequeñas    | ❌ No               | ✅ Sí       | Similar al arado pero sin bonus malas hierbas |
-| **Subsuélador (Subsoiler)** | 12–15 km/h | **Grandes** | ❌ No               | ❌ No       | Más rápido, pero genera piedras grandes       |
+| **Subsolador (Subsoiler)** | 12–15 km/h | **Grandes** | ❌ No               | ❌ No       | Más rápido, pero genera piedras grandes       |
 
 ### ¿Cuándo basta con CULTIVAR?
 
@@ -96,12 +98,13 @@ antes de sembrar.
 
 ### Tipos de cultivado
 
-| Herramienta                            | Velocidad  | Piedras    | Eficacia vs malas hierbas        | Notas                                                                                       | -------------------------------------- | ---------- | --------- | -------------------------------- | ------------------------------------------------------------------------------------------- |
-| **Cultivador regular**                 | ~15 km/h   | Pequeñas   | ✅ Alta                          | El más efectivo contra malas hierbas                                                        |                                        |            |           |                                  |                                                                                             |
-| **Cultivador superficial (Shallow)**   | Más rápido | ❌ Ninguna | Media                            | Más ancho, menos potencia, más caro                                                         |                                        |            |           |                                  |                                                                                             |
-| **Rastra de discos (Disc Harrow)**     | ~18 km/h   | ❌ Ninguna | Baja (hierbas crecen más rápido) | Más barata, menos potencia                                                                  |                                        |            |           |                                  |                                                                                             |
-| **Rastra de clavijas (Power Harrow)**  | ~12 km/h   | ❌ Ninguna | Baja                             | Barata, más potencia que la de discos                                                       |                                        |            |           |                                  |                                                                                             |
-| **Sembradora directa (Direct Sowing)** | Variable   | ❌ Ninguna | Baja                             | Cultiva + siembra (+ fertiliza en algunos modelos) en una pasada; hierbas crecen más rápido |                                        |            |           |                                  |                                                                                             |
+| Herramienta | Velocidad | Piedras | Eficacia vs malas hierbas | Notas |
+| --- | --- | --- | --- | --- |
+| **Cultivador regular** | ~15 km/h | Pequeñas | ✅ Alta | El más efectivo contra malas hierbas |
+| **Cultivador superficial (Shallow)** | Más rápido | ❌ Ninguna | Media | Más ancho, menos potencia, más caro |
+| **Rastra de discos (Disc Harrow)** | ~18 km/h | ❌ Ninguna | Baja (hierbas crecen más rápido) | Más barata, menos potencia |
+| **Rastra de clavijas (Power Harrow)** | ~12 km/h | ❌ Ninguna | Baja | Barata, más potencia que la de discos |
+| **Sembradora directa (Direct Sowing)** | Variable | ❌ Ninguna | Baja | Cultiva + siembra (+ fertiliza en algunos modelos) en una pasada; hierbas crecen más rápido |
 
 > **Consejo de maquinaria:** Si tienes problemas de malas hierbas, usa cultivador regular (elimina
 > más hierbas que las rastras). Si el campo tiene muchas piedras, usa shallow/disc harrow para no
@@ -116,8 +119,8 @@ Las piedras aparecen **como consecuencia del arado y el cultivado**. Hay tres ta
 | Tamaño       | Color en mapa | Generado por                   | Efecto en máquinas                                        |
 | ------------ | ------------- | ------------------------------ | --------------------------------------------------------- |
 | **Pequeñas** | Amarillo      | Cultivadores regulares, arados | Sembradora lo tolera; cosechadora toma algo de daño       |
-| **Medianas** | Naranja       | Arados y subsuéladores         | Daño moderado a la cosechadora; hay que recogerlas        |
-| **Grandes**  | Rojo          | Subsuéladores principalmente   | Daño grave a la cosechadora; **retirar antes de sembrar** |
+| **Medianas** | Naranja       | Arados y subsoladores         | Daño moderado a la cosechadora; hay que recogerlas        |
+| **Grandes**  | Rojo          | Subsoladores principalmente   | Daño grave a la cosechadora; **retirar antes de sembrar** |
 
 > **Importante:** Las piedras **crecen de tamaño** con cada preparación del campo si no se retiran.
 > Una piedra pequeña ignorada puede convertirse en grande tras el siguiente arado.
@@ -140,7 +143,7 @@ Usa cualquiera de estas herramientas:
 | Pequeñas           | Recogedor de piedras (Stone Picker) — más lento                    | Pequeña recompensa al vender |
 | Medianas y grandes | **Stone Picker obligatorio** → llevar a la trituradora para vender | Pequeña recompensa           |
 
-> **Truco:** No uses el recogedor para piedras pequeñas — es más lento y rentable. El rodillo las
+> **Truco:** No uses el recogedor para piedras pequeñas: es más lento y menos rentable. El rodillo las
 > entierra y encima te da el bonus de rendimiento.
 
 ---
@@ -350,16 +353,20 @@ cosecha.
 
 ---
 
-## Cómo usar el Dashboard TecnicFarming durante el trabajo de campo
+## Cómo usar la GUI de TecnicFarming durante el trabajo de campo
 
-| Dato del dashboard          | Cómo usarlo                                                                                                                        |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Engine Load**             | Arado/cultivado en tierra dura: si supera 90–100% continuado, reduce velocidad o usa una herramienta menor                         |
-| **RPM + Zona ECO**          | En triturado de rastrojos, esparcido de cal y fertilización (trabajo ligero), mantén el motor en zona ECO para ahorrar combustible |
-| **Velocidad**               | Esparcidores de fertilizante sólido son más efectivos a 8–12 km/h; a más velocidad, distribución irregular                         |
-| **Temperatura motor**       | Si el motor se calienta en arado profundo, baja la velocidad o haz una pausa                                                       |
-| **Combustible / Autonomía** | Planifica repostajes antes de campos grandes; el arado gasta significativamente más que el cultivado                               |
-| **Desgaste del tractor**    | Revisa antes de jornadas largas; mejor ir al taller con poco desgaste que parar en mitad del campo                                 |
+| Dato de la GUI            | Cómo usarlo                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| **Velocidad recomendada** | Es la referencia principal; sale de la carga, el patinaje, el límite de la herramienta y tu historial |
+| **Pedal recomendado**     | El pedal que corresponde a esa velocidad, según tu historial                                     |
+| **Carga del motor**       | Óptima entre 65 y 85 %. Por encima de 92 %, baja la velocidad                                    |
+| **Régimen RPM**           | Indica cuánto combustible de más gastas por llevar el motor fuera de su zona (regla de MR)       |
+| **Patinaje**              | Por encima de 15 %, baja la velocidad o la profundidad                                           |
+| **Temperatura**           | Aviso a 95 °C: afloja y deja ventilar                                                            |
+| **Depósito / autonomía**  | Aviso por debajo del 15 %. Mira la autonomía antes de empezar un campo grande                    |
+| **Desgaste / daño**       | Revísalo antes de una jornada larga                                                              |
+| **Panel Siembra**         | Dosis real, semilla y abono que quedan y si llega para acabar el campo                           |
+| **Panel Cosecha**         | t/ha frente a tu histórico, L/t y cuánto falta para llenar la tolva                              |
 
 ---
 

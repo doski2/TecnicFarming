@@ -19,14 +19,15 @@ La GUI graba **1 muestra por segundo**:
 
   `TRANSPORT`, siempre en `sin_campo/`.
 
-La ruta del archivo es:
+La ruta del archivo es (la fecha es UTC):
 
 ```text
+Data/sessions/<campo_N|sin_campo>/<AAAA-MM-DD>_<vehículo>_<workType>.jsonl
 ```
 
 Cada línea del archivo es un objeto JSON independiente (formato JSONL). La GUI las agrega por
 velocidad
-(`Scripts/efficiency_core.py`, `load_history`) para calcular la velocidad y el pedal recomendados.
+(`load_history`, en `Scripts/ec_historial.py`) para calcular la velocidad y el pedal recomendados.
 
 ---
 
@@ -36,11 +37,12 @@ velocidad
 
 | Campo           | Tipo   | Ejemplo                        | Descripción                                                  |
 | --------------- | ------ | ------------------------------ | ------------------------------------------------------------ |
-| `ts`            | entero | `1775928392`                   | Timestamp Unix en segundos (hora del servidor, no del juego) |
+| `ts`            | entero | `1775928392`                   | Timestamp Unix en segundos (hora del PC, no del juego)  |
 | `campo`         | entero | `13`                           | Número de campo detectado por el mod (o `null` si no hay)    |
 | `tractorId`     | string | `"MR Massey Ferguson MF 8570"` | Nombre completo del vehículo activo (vehicle:getFullName())  |
 | `workType`      | string | `"HARVESTER"`                  | Tipo de trabajo detectado según las specs del implemento     |
-| `implementName` | string | `"MR Capello Diamant 8"`       | Nombre del primer implemento acoplado                        |
+| `implementName` | string | `"MR Capello Diamant 8"`       | Implemento principal (con varios, el de trabajo prioritario) |
+| `cropType`      | string | `"CANOLA"`                     | Cultivo: el cosechado o, en siembra, la semilla elegida      |
 
 #### Valores posibles de `workType`
 
@@ -48,15 +50,15 @@ velocidad
 | ------------ | --------------------------------------- |
 | `HARVESTER`  | Cosechadora o cabezal cosechador        |
 | `SOWER`      | Sembradora / sembradora de precisión    |
-| `SPRAYER`    | Pulverizador / abonadora líquida        |
-| `FERTILIZER` | Esparcidor de abono sólido / purín      |
+| `SPRAYER`    | Pulverizador, abonadora o esparcidor    |
+| `FERTILIZER` | Previsto, pero el mod no lo envía: las abonadoras llegan como `SPRAYER` |
 | `PLOW`       | Arado                                   |
-| `CULTIVATOR` | Cultivador / subsolador / disco         |
+| `CULTIVATOR` | Cultivador, subsolador, discos, trituradora, rodillo, escardadora, recogepiedras |
 | `MOWER`      | Segadora / rastrilladora / henificadora |
 | `BALER`      | Empacadora                              |
-| `TRANSPORT`  | Remolque de transporte                  |
+| `TRANSPORT`  | Desplazamiento sin trabajar             |
 | `FIELDWORK`  | Trabajo de campo genérico               |
-| `UNKNOWN`    | No detectado                            |
+| `UNKNOWN`    | No detectado (no se graba como trabajo) |
 
 ---
 
@@ -66,16 +68,29 @@ velocidad
 | ------------------ | --------- | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `rpm`              | RPM       | `2200`     | Régimen real del motor en ese instante                                                                                     |
 | `torque`           | Nm        | `490.1`    | Par motor aplicado en ese instante (kN·m × 1000)                                                                           |
-| `motorLoad`        | % (0-125) | `63.7`     | Carga del motor. **100% = límite nominal.** MR permite picos breves >100%.                                                 |
+| `motorLoad`        | % (0-125) | `63.7`     | Carga del motor. **100 % = potencia disponible** (con MR; ver `mrPowerRatio`). MR permite picos >100 %.                                                |
 | `accelerator`      | % (0-100) | `24.9`     | Posición del pedal de acelerador. En cosechadoras controla la velocidad de avance mientras el motor corre a RPM constante. |
 | `fuelUsage`        | L/h       | `34.0`     | Consumo instantáneo. Con MR activo usa el valor suavizado (filtro 0,99/0,01).                                              |
 | `gear`             | string    | `"D"`      | Marcha activa: nombre de la marcha actual según el vehículo.                                                               |
 | `transmissionType` | string    | `"manual"` | Tipo de transmisión: `hydrostatic` (MR), `cvt`, `automatic` o `manual` (desde el 3/12/2026).                                                              |
 
+`mrPowerRatio` solo se graba si es menor que 1: es la parte de la potencia que deja MR con la máquina sin
+encender (0,8 en la MF 8570 sin trillar). Desde el 3/12/2026 `motorLoad` se mide sobre esa potencia; antes, en
+transporte, esa máquina nunca pasaba del 80 %.
+
 #### Cómo interpretar `motorLoad`
 
+Umbrales de `Scripts/ec_base.py`:
+
 ```text
+   < 65 %    Carga baja: se puede ir más rápido
+ 65 - 85 %   Zona óptima
+ 85 - 92 %   Alta, aceptable
+ 92 - 100 %  Aviso: reducir velocidad
+   > 100 %   Sobrecarga
 ```
+
+Con MR la zona óptima aprovecha y protege el motor; no ahorra por sí misma (el consumo es casi lineal con la carga).
 
 ---
 
@@ -87,16 +102,22 @@ velocidad
 | `pitch` | grados | `-6.5`  | Inclinación longitudinal. **Negativo = bajando cuesta adelante. Positivo = subiendo.**         |
 | `roll`  | grados | `1.2`   | Inclinación lateral. **Positivo = lado derecho más alto. Negativo = lado izquierdo más alto.** |
 
-#### Velocidades de referencia por tipo de trabajo (FS25 + MR)
+#### Velocidades de referencia por tipo de trabajo
 
-| Tipo de trabajo            | Velocidad típica |
-| -------------------------- | ---------------- |
-| Cosechadora (maíz/girasol) | 3 - 5 km/h       |
-| Cosechadora (trigo/cebada) | 5 - 8 km/h       |
-| Sembradora                 | 8 - 12 km/h      |
-| Cultivador / arado         | 8 - 14 km/h      |
-| Pulverizador               | 12 - 18 km/h     |
-| Transporte campo           | >20 km/h         |
+`SPEED_PROFILES` de `Scripts/ec_base.py`, en km/h. Son orientativas: mandan el límite del juego y tu historial, y
+algunas herramientas tienen valores propios (`IMPLEMENT_HINTS`).
+
+| `workType`   | Mínima | Recomendada | Máxima |
+| ------------ | ------ | ----------- | ------ |
+| `HARVESTER`  | 3      | 4 - 8       | 12     |
+| `SOWER`      | 6      | 9 - 14      | 18     |
+| `CULTIVATOR` | 7      | 10 - 15     | 18     |
+| `PLOW`       | 6      | 8 - 12      | 14     |
+| `MOWER`      | 8      | 11 - 16     | 20     |
+| `BALER`      | 5      | 7 - 10      | 12     |
+| `SPRAYER`    | 8      | 10 - 16     | 20     |
+| `FIELDWORK`  | 5      | 8 - 14      | 18     |
+| `TRANSPORT`  | 10     | 20 - 45     | 50     |
 
 ---
 
@@ -116,7 +137,13 @@ Calculado desde `mrLastLongSlip` de MR_WheelPhysics × 100 y acotado a 0–100. 
 
 #### Cómo interpretar el slip
 
+Umbrales de `Scripts/ec_base.py`:
+
 ```text
+   ≤ 12 %   Correcto
+ 12 - 15 %  Alto: baja la puntuación
+ 15 - 25 %  Aviso: reducir velocidad o profundidad
+   > 25 %   Crítico: se pierde tracción
 ```
 
 ---
@@ -145,10 +172,8 @@ Estos campos los calcula el grabador (`SessionRecorder.build_sample`) a partir d
 > respecto a la masa real. **Usar `totalMassT` como referencia de la carga sobre el suelo en ese
 > instante, no como la masa absoluta del conjunto.**
 
-#### Cómo interpretar `frontAxleRatio`
-
-```text
-```
+La tabla para interpretar `frontAxleRatio` y los límites de estos datos están en
+[CARGA_EJES_CALCULO.md](./Development/CARGA_EJES_CALCULO.md).
 
 **Ejemplo del dataset** — Cosechadora MF 8570, Campo 13 (pendiente pronunciada):
 El `totalMassT` varía de **18,36 t** a **15,09 t** a lo largo de 76 segundos mientras el `pitch`
@@ -164,21 +189,28 @@ pendiente y la dinámica del terreno, **no** una variación de masa real del veh
 | Indicador                  | Valor observado                 | ¿Correcto? | Nota                                                                                                                                                                                                                              |
 | -------------------------- | ------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | RPM constante 2200         | 2200 RPM                        | ✅          | RPM nominal de cosechadora. El motor de la MF 8570 corre a régimen fijo durante la cosecha.                                                                                                                                       |
-| Acelerador 22-25%          | 22.9 - 24.9%                    | ✅          | En cosechadoras CVT/powershift, el pedal controla la velocidad de avance, no el régimen del motor. 25% → ~3.5 km/h de avance.                                                                                                     |
+| Acelerador 22-25%          | 22.9 - 24.9%                    | ✅          | En una cosechadora hidrostática, el pedal controla la velocidad de avance, no el régimen del motor. 25% → ~3.5 km/h de avance.                                                                                                     |
 | Velocidad 3-3.7 km/h       | Normal                          | ✅          | Velocidad típica cosechando maíz con cabezal Capello Diamant 8.                                                                                                                                                                   |
 | Consumo 23-35 L/h          | Creciente                       | ✅          | Sube a medida que sube la carga del motor. Normal al aumentar el acelerador.                                                                                                                                                      |
-| Carga motor 38-75%         | Variable                        | ✅          | Oscila por cambios de terreno (pitch varía de -1.9° a -7.7°). Cuesta arriba = más carga.                                                                                                                                          |
+| Carga motor 38-75%         | Variable                        | ✅          | Oscila por cambios de terreno (pitch varía de -1.9° a -7.7°).                                                                                                                                          |
 | totalMassT 18.36 → 15.09 t | Varía con el terreno            | ✅          | **No es masa real.** Es el peso dinámico sobre el suelo. Disminuye porque el campo se nivela (pitch va de -6,4° a -1,9°): menos pendiente = menos transferencia de carga al eje delantero y menor fuerza normal total registrada. |
 | frontAxleRatio 0.88 → 0.69 | Decrece al nivelarse el terreno | ✅          | En cuesta abajo el peso se transfiere al eje delantero (frontAxleRatio sube). Al nivelarse el campo, el reparto se equilibra y el ratio baja. Indicador fiable de distribución de CG.                                             |
 | Slip 0-4.5%                | Picos puntuales                 | ✅          | Terreno de campo (FIELD). El pico de 4.5% en ts=1775928451 es momentáneo (RL=0.5, RR=4.5) — bache o zona blanda.                                                                                                                  |
-| Pitch -1.9° a -7.7°        | Negativo = cuesta abajo         | ✅          | El campo 13 tiene una pendiente pronunciada. El motor trabaja más cuando el pitch es más negativo (pendiente aumenta resistencia al cabezal).                                                                                     |
+| Pitch -1.9° a -7.7°        | Negativo = cuesta abajo         | ✅          | El campo 13 tiene una pendiente pronunciada.                                                                                     |
 | transmissionType "manual"  | —                               | ✅          | Corregido el 3/12/2026: el MF 8570 es hidrostático en MR (`mrTransmission isHydrostatic`); el Lua lo manda como `hydrostatic`.                                                                                                        |
 
 ---
 
 ## Flujo completo de los datos
 
-```powershell
+```text
+FS25 + MoreRealistic
+  └─ SHTelemetry.lua + SHTelemetry_Extensions.lua (~30 Hz; contexto a 2 Hz)
+       └─ Named Pipe \\.\pipe\SHTelemetry (una línea JSON por muestra)
+            └─ GUI: telemetry_source.py (Normalizer)
+                 ├─ efficiency_gui.py: pantalla en vivo
+                 ├─ SessionRecorder: Data/sessions/*.jsonl (1/s) → historial
+                 └─ ValidationLog: Data/logs/validacion_*.log
 ```
 
 ---
@@ -205,7 +237,7 @@ los ofrece llegan a 0.
 | `tankPct`           | %      | Ocupación del depósito de la cosechadora                                                                                        |
 | `tankLiters`        | L      | Litros de grano en el depósito de la cosechadora                                                                                |
 | `tankCapacityL`     | L      | Capacidad del depósito (> 0 solo en cosechadoras; la GUI activa el modo cosechadora con esto)                                   |
-| `isThreshing`       | bool   | Solo cosechadoras: `getIsTurnedOn()` (trillando). `false` con el cabezal bajado = no es trabajo. Pendiente de verificar en FS25 |
+| `isThreshing`       | bool   | Solo cosechadoras: `getIsTurnedOn()` (trillando). `false` con el cabezal bajado = no es trabajo. Verificado en FS25 el 2026-11-07 |
 | `hasFuel`           | bool   | `false` si el vehículo no tiene depósito de diésel (eléctricos, mods); la GUI no avisa de combustible (2026-11-05)              |
 
 Desde el 2026-11-05 `captureContextData` se recalcula como mucho cada 500 ms (caché en `SHTelemetry.Context.contextCache`,

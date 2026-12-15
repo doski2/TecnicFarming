@@ -22,7 +22,7 @@ if %errorlevel% neq 0 (
 
 echo.
 echo [3/3] GUI sin ventana (pick_monitor)...
-python Scripts	est_efficiency_gui.py
+python Scripts\test_efficiency_gui.py
 if %errorlevel% neq 0 (
     echo [ERROR] Los tests de la GUI fallaron.
     exit /b %errorlevel%

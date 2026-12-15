@@ -29,10 +29,10 @@ lugar de duplicar tablas.
 
 | Documento                                                                  | Contenido                        |
 | -------------------------------------------------------------------------- | -------------------------------- |
-| [ANALISIS_Y_MEJORAS.md](./Development/ANALISIS_Y_MEJORAS.md)               | Pendientes, duplicados y mejoras |
+| [ANALISIS_Y_MEJORAS.md](./Development/ANALISIS_Y_MEJORAS.md)               | Fallos abiertos y mejoras        |
 | [TRACCION_RUEDAS.md](./Development/TRACCION_RUEDAS.md)                     | Tracción y slip por rueda        |
 | [CARGA_EJES_CALCULO.md](./Development/CARGA_EJES_CALCULO.md)               | Carga de ejes y masa             |
-| [IA_TELEMETRIA_INTELIGENTE.md](./Development/IA_TELEMETRIA_INTELIGENTE.md) | Diseño del análisis con IA       |
+| [IA_TELEMETRIA_INTELIGENTE.md](./Development/IA_TELEMETRIA_INTELIGENTE.md) | Análisis del historial: hoja de ruta |
 
 ### Raíz del proyecto
 
@@ -41,6 +41,8 @@ lugar de duplicar tablas.
 | [README.md](../README.md)                                         | Visión general y GUI      |
 | [ESTRUCTURA_PROYECTO.md](../ESTRUCTURA_PROYECTO.md)               | Carpetas y flujo de datos |
 | [SISTEMA_COMPLETO_CHECKLIST.md](../SISTEMA_COMPLETO_CHECKLIST.md) | Checklist de validación   |
+| [MANTENIMIENTO.md](../MANTENIMIENTO.md)                           | Revisión semanal y registro |
+| [SHTelemetry/README.md](../SHTelemetry/README.md)                 | El mod Lua                |
 
 ## 🧪 Validar cambios
 
@@ -52,4 +54,4 @@ Detalle de suites y comandos: **[TESTING.md](./Setup/TESTING.md)**.
 
 ---
 
-**Última actualización:** 20 de noviembre de 2026 (backend Node retirado; modo siembra)
+**Última actualización:** 8 de diciembre de 2026

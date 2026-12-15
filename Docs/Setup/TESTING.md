@@ -22,16 +22,17 @@ Requisito: Python 3.10+.
 
 | #   | Suite        | Comando                                   | Tests | Qué valida                                                                                                                                                            |
 | --- | ------------ | ----------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Eficiencia   | `python Scripts/test_efficiency_core.py`  | 149   | `efficiency_core.py`: puntuaciones, velocidad y pedal, pendiente y peso, reglas de MR, transporte, historial, partida guardada, cosecha, siembra, patinaje único (D5) |
-| 2   | Fuente local | `python Scripts/test_telemetry_source.py` | 46    | `telemetry_source.py`: servidor de la Named Pipe (cliente real), normalización sin alias (D7), grabador JSONL y log de validación                                     |
+| 1   | Eficiencia   | `python Scripts/test_efficiency_core.py`  | 152   | Los `ec_*.py`, a través de `efficiency_core.py`: puntuaciones, velocidad y pedal, pendiente y peso, reglas de MR, transporte, historial, partida guardada, cosecha, siembra, patinaje único (D5) |
+| 2   | Fuente local | `python Scripts/test_telemetry_source.py` | 47    | `telemetry_source.py`: servidor de la Named Pipe (cliente real), normalización sin alias (D7), grabador JSONL y log de validación                                     |
+| 3   | GUI          | `python Scripts/test_efficiency_gui.py`   | 6     | `pick_monitor`: en qué monitor se abre la ventana (sin abrirla) |
 
-Total: **195 tests** (2026-11-20). Cada comando se puede ejecutar por separado.
+Total: **205 tests** (2026-12-08). Cada comando se puede ejecutar por separado.
 
 Los tests usan carpetas temporales y no tocan `Data/sessions` ni `Data/efficiency_config.json`.
 
 El Lua no tiene tests automáticos dentro del juego. Se comprueba la sintaxis con `luac -p` y, para
 lógica nueva, con objetos simulados en Lua puro (por ejemplo, `computeSowingData`). Lo que dependa
-del juego queda en la lista «PRÓXIMA SESIÓN DE JUEGO» de `pendiente.txt`.
+del juego queda en la lista «PROXIMA SESION DE JUEGO» de `pendiente.txt`.
 
 ---
 
@@ -53,10 +54,10 @@ anchos de herramienta en la configuración.
 
 ## Cuándo ejecutar los tests
 
-- Tras modificar `telemetry_source.py` o `efficiency_core.py`.
+- Tras modificar `telemetry_source.py`, `efficiency_gui.py` o cualquier `ec_*.py`.
 - Tras actualizar SHTelemetry o MoreRealistic_FS25 (las reglas de MR que usa la GUI están
-  verificadas en `efficiency_core.py`; si MR cambia esos archivos, revisa
-  `Docs/Development/ANALISIS_Y_MEJORAS.md` §9).
+  en los `ec_*.py`; qué archivos de MR mirar está en
+  [MANTENIMIENTO.md](../../MANTENIMIENTO.md), «Actualización de MoreRealistic»).
 - Antes de cada commit que toque el parseo de datos o la grabación.
 
 ---
@@ -70,4 +71,4 @@ anchos de herramienta en la configuración.
 
 ---
 
-**Última actualización:** 20 de noviembre de 2026
+**Última actualización:** 8 de diciembre de 2026
