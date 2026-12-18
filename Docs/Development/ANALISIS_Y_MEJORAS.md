@@ -171,6 +171,7 @@ Las sembradoras fijan
 
 ### Cambios del 2026-12-18
 
+N25: el cambio automático se grababa como `manual`; el Lua usa ahora `gearShiftMode` (falta verlo en el juego).
 Retirado `fix_markdownlint.py` con su prueba. El mantenimiento pasa de un tema por día a una revisión general.
 
 ### Cambios del 2026-12-15

@@ -31,13 +31,13 @@ Puedes borrar a mano la carpeta Dashboard\ (solo quedan node_modules, .env y log
 
 PROXIMA SESION DE JUEGO (jugar normal y pasar el log; revisar Data/logs/validacion_*.log y lo que siga sin verificar):
   a) [VERIFICADO 2026-11-14] sin errores del mod nuevo; llegan fieldId, workWidth, cargo*, tank*, fuelPricePerLiter, speedLimit
-  b) [CARGADO VERIFICADO 2026-11-14] falta remolque VACIO (cargoMassT/cargoPct, recordKind transport) y pacas sobre remolque
-  c) frenada FUERTE con el remolque cargado (N8: longSlipSigned debe salir negativo)
+  b) [CARGADO VERIFICADO 2026-11-14, VACIO VERIFICADO 2026-12-18] faltan pacas sobre remolque
+  c) frenada FUERTE con el remolque cargado (N8: longSlipSigned debe salir negativo) (el 2026-12-18 no salio negativo ninguna vez)
   d) apero subido EN MARCHA con tractor + remolque/apero (V1: no debe marcar GRABANDO)
   e) bajarse del vehiculo y volver a subir (isInVehicle False -> True)
   f) si se puede, forzar un NaN (N2)
   g) un vehiculo sin diesel (si hay alguno): hasFuel=false y la GUI no avisa de combustible
-  h) mirar el precio del gasoil en el juego y compararlo con 2,70 (N20) (el 2026-11-14 seguia fijo en 2,70)
+  h) mirar el precio del gasoil en el juego y compararlo con 2,70 (N20) (el 2026-11-14 y el 2026-12-18 seguia fijo en 2,70)
   j) [VERIFICADO 2026-11-07] isThreshing (vehicle:getIsTurnedOn()): True al trillar, False con el cabezal bajado sin trillar (no se graba como trabajo).
   k) [VERIFICADO 2026-11-07] transporte con histeresis (3,0 arranca / 2,0 para): ya no parpadea.
   l) NUEVO 2026-11-07 (cosechadora): las sesiones nuevas guardan tankMassT y workWidth; con ellas se calcula el rendimiento historico (t/ha) y L/t.
@@ -53,11 +53,14 @@ PROXIMA SESION DE JUEGO (jugar normal y pasar el log; revisar Data/logs/validaci
      y que el historico de siembra ("hist.") aparece al sembrar >= 0,3 ha del mismo cultivo con la misma sembradora.
   o) NUEVO 2026-11-20: la GUI debe abrirse maximizada en la 2.a pantalla (si no, start_eficiencia.bat --monitor 1 / 2).
   p) NUEVO 2026-11-20: rendimiento del juego sin vehicleComponents (deberia ir igual o mejor; N4).
-  q) NUEVO 2026-12-03 (transmision): en el log, la MF 8570 debe salir transmissionType=hydrostatic (antes "automatic") y un tractor
+  q) [MF 8570 VERIFICADA 2026-12-18: hydrostatic; falta el CVT] NUEVO 2026-12-03 (transmision): en el log, la MF 8570 debe salir transmissionType=hydrostatic (antes "automatic") y un tractor
      CVT (Fendt Vario, Claas Axion...) cvt todo el rato, no a ratos. En la GUI, sin marchas no debe aconsejar "sube/baja de marcha".
   r) NUEVO 2026-12-03 (carga con powerRatio): la MF 8570 en carretera (sin trillar) a fondo debe marcar ~100 % de carga y
      mrPowerRatio=0.8 en la muestra; trillando, mrPowerRatio no aparece (1) y la carga es la de siempre. El zip de mods ya lo
      lleva (rehecho el 2026-12-03).
+  s) NUEVO 2026-12-18 (cambio automatico, N25): con el cambio automatico, el Claas Arion 470 debe grabarse con
+     transmissionType=automatic en Data/sessions (antes "manual"), y la GUI no debe aconsejarle "sube/baja de marcha".
+     El zip de mods ya lo lleva (rehecho el 2026-12-18).
 
 PENDIENTE (sin juego):
 5.[HECHO 2026-11-07] MODO COSECHADORA: deposito propio separado (tank*, N19), isThreshing, HarvestTracker (caudal t/h, ha/h, t/ha, L/ha, L/t, tiempo hasta llenar, % tiempo trillando, sesion)
