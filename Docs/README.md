@@ -41,7 +41,7 @@ lugar de duplicar tablas.
 | [README.md](../README.md)                                         | Visión general y GUI      |
 | [ESTRUCTURA_PROYECTO.md](../ESTRUCTURA_PROYECTO.md)               | Carpetas y flujo de datos |
 | [SISTEMA_COMPLETO_CHECKLIST.md](../SISTEMA_COMPLETO_CHECKLIST.md) | Checklist de validación   |
-| [MANTENIMIENTO.md](../MANTENIMIENTO.md)                           | Revisión semanal y registro |
+| [MANTENIMIENTO.md](../MANTENIMIENTO.md)                           | Revisión general y registro |
 | [SHTelemetry/README.md](../SHTelemetry/README.md)                 | El mod Lua                |
 
 ## 🧪 Validar cambios

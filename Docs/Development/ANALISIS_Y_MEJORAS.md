@@ -52,8 +52,6 @@ el código o con pruebas · **[a verificar]** = hace falta FS25.
 
 ## 4. Higiene del repositorio
 
-- `fix_markdownlint.py` (más de 1.000 líneas, en la raíz) ya no toca el código (N21), pero sí la sangría de
-  los párrafos de las listas y las celdas de tabla con `\|`: mirar el `git diff` después de usarlo.
 - `Data/efficiency_config.json` es configuración local y está versionado (ver §10).
 - Falta `LICENSE` (el README dice MIT).
 - La carpeta local `Dashboard/` (ignorada por git) se puede borrar.
@@ -170,6 +168,10 @@ Las sembradoras fijan
 | 5     | §7.1, §7.2, §7.6, §7.7 y §9                             | alto                     |
 
 ## Historial resumido
+
+### Cambios del 2026-12-18
+
+Retirado `fix_markdownlint.py` con su prueba. El mantenimiento pasa de un tema por día a una revisión general.
 
 ### Cambios del 2026-12-15
 

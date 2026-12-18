@@ -1,32 +1,31 @@
-# Mantenimiento de TecnicFarming: qué revisar cada día
+# Mantenimiento de TecnicFarming: revisión general
 
-**Norma:** cada día de la semana **real** tiene su tema, de lunes a domingo. Cada revisión es corta (10-15 minutos) y
-se hace al empezar la sesión, antes de jugar o de programar. El proyecto depende de piezas que cambian sin avisar
-(MoreRealistic, FS25, Precision Farming) y de un Lua que solo se prueba dentro del juego. Repartiéndolo por días, cada
-pieza se mira una vez por semana sin que ninguna sesión se haga pesada.
+**Norma:** el mantenimiento se hace de una vez, en una **revisión general** que repasa todos los temas de la lista. No
+hay días fijos ni temas repartidos por la semana (así fue del 3 al 18/12/2026). El proyecto depende de piezas que
+cambian sin avisar (MoreRealistic, FS25, Precision Farming) y de un Lua que solo se prueba dentro del juego.
 
-- **Un día sin sesión:** su tema pasa a la sesión siguiente. Nunca más de **dos temas por sesión**; si se acumulan
-  más, se salta el más antiguo hasta la semana siguiente.
-- **Lo que va por eventos** (al final), como una actualización de MoreRealistic, se mira **el mismo día** que aparece,
-  sea el día que sea, y cuenta como uno de los dos temas de esa sesión.
-- **Los fallos se apuntan cuando aparecen**, cualquier día: se arreglan fuera del juego o con la partida en pausa (ver
-  «Norma para cada fallo») y van al registro.
+- **Cuándo:** cuando haga falta; por ejemplo, después de varias sesiones de juego o antes de fusionar una rama. No hay
+  plazo ni se acumulan revisiones atrasadas.
+- **Un tema sin nada nuevo** desde la última revisión (sin sesiones nuevas, sin commits de MR…) se da por visto y se
+  pasa al siguiente.
+- **Lo que va por eventos**, como una actualización de MoreRealistic, se mira cuando aparece, sin esperar a la
+  revisión general.
+- **Los fallos se apuntan cuando aparecen**: se arreglan fuera del juego o con la partida en pausa (ver «Norma para
+  cada fallo») y van al registro.
 
-Empezó el jueves 3/12/2026 con la actualización de MoreRealistic 0.26.12.02.
+## La revisión general
 
-## La semana
+| Tema | Qué se mira |
+| --- | --- |
+| **Fallos y salud** | Fallos vistos jugando desde la última revisión; `SHTelemetry` o `Error` en `Documents/My Games/FarmingSimulator2025/log.txt`; el último `Data/logs/validacion_*.log`; `run_tests.bat` en verde. |
+| **MoreRealistic y juego** | Commits nuevos de [quadural/MoreRealistic_FS25](https://github.com/quadural/MoreRealistic_FS25/commits/main) desde la última revisión (ver «Actualización de MoreRealistic»); parche de FS25 o de Precision Farming. |
+| **Telemetría (Lua y payload)** | Campos que llegan `null` o fijos en el último log de validación; `PAYLOAD_TELEMETRIA.md` y `GUIA_DATOS_TELEMETRIA.md` iguales a lo que manda el Lua; coste del Lua (nada nuevo a 30 Hz que pueda ir a 2 Hz). |
+| **Eficiencia y avisos** | En la GUI: avisos que piden algo y luego lo contrario, que entran y salen sin parar, o que piden algo ya hecho; umbrales de `ec_base.py` y `ec_vivo.py` frente a las fórmulas de MR (memoria `mr-formulas-eficiencia`). |
+| **Datos e histórico** | `Data/sessions` (tamaño, sesiones vacías o cortadas, `sin_campo`); histórico de cosecha (t/ha, L/t) y de siembra (dosis, coste/ha) con valores raros; `Data/efficiency_config.json`. |
+| **Lo aprendido** | Estimado frente a real: autonomía, consumo por ha, curva de pedal, velocidad ideal por herramienta. Solo se ajustan números con datos suficientes (ver abajo). |
+| **Orden** | Archivos de más de 600 líneas (hoy: `efficiency_gui.py`, `test_efficiency_core.py`, `SHTelemetry_Extensions.lua`, `telemetry_source.py`, `SHTelemetry.lua`); `pendiente.txt`, `ANALISIS_Y_MEJORAS.md` y este registro al día; ramas sin fusionar y pull requests. |
 
-| Día | Tema | Qué se mira |
-| --- | --- | --- |
-| **Lunes** | Fallos y salud | Fallos vistos jugando la semana anterior; `SHTelemetry` o `Error` en `Documents/My Games/FarmingSimulator2025/log.txt`; el último `Data/logs/validacion_*.log`; `run_tests.bat` en verde. |
-| **Martes** | MoreRealistic y juego | Commits nuevos de [quadural/MoreRealistic_FS25](https://github.com/quadural/MoreRealistic_FS25/commits/main) desde la última revisión (ver «Actualización de MoreRealistic»); parche de FS25 o de Precision Farming. |
-| **Miércoles** | Telemetría (Lua y payload) | Campos que llegan `null` o fijos en el último log de validación; `PAYLOAD_TELEMETRIA.md` y `GUIA_DATOS_TELEMETRIA.md` iguales a lo que manda el Lua; coste del Lua (nada nuevo a 30 Hz que pueda ir a 2 Hz). |
-| **Jueves** | Eficiencia y avisos | En la GUI: avisos que piden algo y luego lo contrario, que entran y salen sin parar, o que piden algo ya hecho; umbrales de `ec_base.py` y `ec_vivo.py` frente a las fórmulas de MR (memoria `mr-formulas-eficiencia`). |
-| **Viernes** | Datos e histórico | `Data/sessions` (tamaño, sesiones vacías o cortadas, `sin_campo`); histórico de cosecha (t/ha, L/t) y de siembra (dosis, coste/ha) con valores raros; `Data/efficiency_config.json`. |
-| **Sábado** | Lo aprendido | Estimado frente a real: autonomía, consumo por ha, curva de pedal, velocidad ideal por herramienta. Solo se ajustan números con datos suficientes (ver abajo). |
-| **Domingo** | Orden | Archivos de más de 600 líneas (hoy: `efficiency_gui.py`, `test_efficiency_core.py`, `SHTelemetry_Extensions.lua`, `telemetry_source.py`, `SHTelemetry.lua`); `pendiente.txt`, `ANALISIS_Y_MEJORAS.md` y este registro al día; ramas sin fusionar y pull requests. |
-
-## Lo que va por eventos (se mira el mismo día)
+## Lo que va por eventos (se mira cuando aparece)
 
 ### Actualización de MoreRealistic
 
@@ -53,7 +52,7 @@ Empezó el jueves 3/12/2026 con la actualización de MoreRealistic 0.26.12.02.
   límite de velocidad? ¿Tiene un archivo propio en MR (`data/overriding/vehicles/`)?
 - **Partida o mapa nuevo:** precio del gasoil, ajuste `fuelUsage` y dificultad económica (memoria
   `mr-formulas-eficiencia`); números de campo y superficies.
-- **Cada temporada del juego** (el viernes siguiente): copia de `Data/sessions` y recortar los logs de validación
+- **Cada temporada del juego:** copia de `Data/sessions` y recortar los logs de validación
   viejos.
 
 ## Norma para cada fallo
@@ -66,10 +65,10 @@ Empezó el jueves 3/12/2026 con la actualización de MoreRealistic 0.26.12.02.
 
 ## Por hacer para que esto vaya solo
 
-- La GUI dice al abrirse el tema del día: «🔧 Hoy (martes): MoreRealistic y juego».
-- Un script `Scripts/revision.py [día]` con el informe del tema: errores de `log.txt`, pruebas, archivos largos y,
-  el martes, los commits de MR desde la última revisión (`gh api repos/quadural/MoreRealistic_FS25/commits?since=…`)
-  marcando los que tocan los scripts de la lista de arriba.
+- Un script `Scripts/revision.py` con el informe de toda la revisión general: errores de `log.txt`, pruebas, sesiones
+  nuevas, archivos largos y los commits de MR desde la última revisión
+  (`gh api repos/quadural/MoreRealistic_FS25/commits?since=…`), marcando los que tocan los scripts de la lista de
+  arriba.
 - El Lua registra al arrancar la versión de MR (punto 2 de la sección 9 de `ANALISIS_Y_MEJORAS.md`) y la guarda en
   cada sesión, para saber con qué versión se grabó cada una.
 
@@ -77,6 +76,7 @@ Empezó el jueves 3/12/2026 con la actualización de MoreRealistic 0.26.12.02.
 
 | Fecha | Tema / qué | Arreglo |
 | --- | --- | --- |
+| 18/12 · (sin juego) | **Revisión general** (la primera con la norma nueva). **Salud:** 206 pruebas en «OK». `log.txt` sigue siendo el del 14/11, sin errores del mod. **MR:** ningún commit desde 36ee7f9 (14/12); instalado y copia local, en 0.26.12.14. **Telemetría:** el Lua del `SHTelemetry.zip` instalado es igual que el del repo. **Avisos, datos y lo aprendido:** sin sesiones nuevas desde el 14/11 (16 archivos, 5,3 MB), nada que ajustar. **Orden:** los mismos 5 archivos de más de 600 líneas; la rama `trabajo-2026-11-20` (8 commits, subida, sin pull request) sigue sin fusionar, a la espera de probarla en el juego | El mantenimiento pasa de un tema por día a una revisión general. Retirado `fix_markdownlint.py` con su prueba y el paso 4 de `run_tests.bat`: era secundario y aún alteraba sangrías y tablas. En el juego: `pendiente.txt`, «PRÓXIMA SESIÓN» |
 | 15/12 · (sin juego) | Fallos abiertos **N21** (`fix_markdownlint.py` borraba el código de los `.md`), **N23** (el historial no leía los campos 100 o superiores) y **N24** (una máquina rota, daño 1, salía con 1 % de daño) | El corrector aparta los bloques de código y los devuelve intactos; `campo_` con cualquier número de cifras; daño 1 = 100 %. Recuperados los 7 bloques vacíos de `SHTelemetry/README.md`. 6 pruebas nuevas (211 en «OK») |
 | 15/12 (martes) | **MoreRealistic 0.26.12.14**: los 5 commits desde bf1f50f, incluidos [813d408](https://github.com/quadural/MoreRealistic_FS25/commit/813d408697e509ba544b9963a825dcecbf37e7d0) (13/12, «lindner Lintrac 130 + misc») y 36ee7f9 (14/12, Fendt 200 Vario). **Nos toca:** el Brantner Z 18051 pide toma de fuerza mientras sube la caja, 3 kW + 1,1 kW por tonelada de carga (unos 15 kW con 10,5 t); una vez arriba, nada. Se bascula parado y ahí no se graba ni se puntúa (menos de 3 km/h): solo se verá algo más de carga y consumo en ese momento. **No nos toca:** `strawFx` (más paja en la Claas Evion 450 y la Lexion 6900, entre otras; la MF 8570 se queda en 1 y el grano no cambia), la descarga según el ángulo de la caja (`mrAdvUnloading`; el Z 18051 no la lleva), las palas (`MR_Shovel.lua`), los carros mezcladores y, en `MR_Motorized.lua`, el consumo con el modo de potencia de pruebas (`mrMorePowerModeActive`). Autocambio, pedal, tiro y límite de velocidad, sin cambios. Los campos `mr*` que lee el Lua siguen existiendo. **Instalado:** MR 0.26.12.14 y `SHTelemetry.zip` igual que el repo. El `MoreRealistic.zip` instalado lleva dentro archivos que sobran (un `SHTelemetry.lua` y un `SHTelemetry_Extensions.lua` de marzo, `OLD.lua`…): MR no los carga | Ningún cambio en el Lua ni en los `ec_*.py`; las sesiones de antes y de después se pueden comparar. Memoria `mr-formulas-eficiencia` al día. Copia local igual que `main` (quitados 3 scripts que MR ha borrado). **N22:** `run_tests.bat` se paraba en el paso 3 por un tabulador en la ruta; corregido, 205 pruebas en «OK» |
 | 3/12 · (sin juego) | Trabajo sin juego (puntos 2, 4 y 5 de la propuesta). **Carga con `powerRatio`:** MR recorta el par a `mrTransmissionPowerRatio` (0,8 en la MF 8570) mientras la máquina no está encendida (`MR_Motorized.lua`, 307-311), así que en transporte la carga nunca pasaba del 80 % y la GUI podía decir «carga baja» con el motor a tope. La idea anterior de `ANALISIS_Y_MEJORAS.md` (corregir la potencia de pendiente) partía de un error: `powerKW` ya es la potencia real. **Orden:** `efficiency_core.py` (1.611 líneas) dividido; `HARVESTING` (D8); prueba de `pick_monitor`; la carpeta vacía `Data/sessions/campo_42` | `motorLoad` sobre la potencia disponible y campo `mrPowerRatio` (se graba si es menor que 1); 6 módulos `ec_*.py` de 144 a 445 líneas y `efficiency_core.py` como fachada (102 nombres, mismas cachés); `test_efficiency_gui.py` en `run_tests.bat`; 205 pruebas en «OK». zip de `mods` rehecho otra vez. En el juego: `pendiente.txt`, paso r |
